@@ -15,6 +15,16 @@ PROMPT = "change_report"
 def generate_change_report(
     diff: PeriodDiff, *, router: ModelRouter, registry: PromptRegistry
 ) -> ChangeReport:
+    if diff.material_change_count() == 0:
+        # Nothing to narrate, and asking the LLM anyway invites it to invent movement.
+        return ChangeReport(
+            headline="No material changes",
+            narrative=(
+                f"No material changes since run {diff.baseline_run_id}. "
+                f"New posts this period: {diff.new_posts}."
+            ),
+        )
+
     rendered = registry.render(PROMPT, diff=diff.model_dump(mode="json"))
     try:
         result = router.invoke(

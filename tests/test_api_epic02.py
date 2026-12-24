@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 
 from app.api.main import create_app
+from conftest import ADMIN_HEADERS
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SAMPLE = PROJECT_ROOT / "data" / "input" / "sample_competitors.xlsx"
@@ -21,7 +22,9 @@ async def client(tmp_path, monkeypatch):
     app = create_app()
     async with httpx.ASGITransport(app=app) as transport:
         async with app.router.lifespan_context(app):
-            async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
+            async with httpx.AsyncClient(
+                transport=transport, base_url="http://test", headers=ADMIN_HEADERS
+            ) as c:
                 yield c
     get_settings.cache_clear()
     get_app_config.cache_clear()
@@ -116,8 +119,17 @@ async def test_pipeline_run_completes_and_dedupes(client):
     second = await client.post("/api/runs", json={"period_days": 90})
     second_id = second.json()["id"]
     await _wait_for_run(client, second_id)
-    # global URL dedup: the second run collects nothing new
-    assert (await client.get(f"/api/results/{second_id}/summary")).json()["total_posts"] == 0
+    # Posts are stored once per URL, but a repeat run still analyses all of them.
+    again = (await client.get(f"/api/results/{second_id}/summary")).json()
+    assert {**again, "run_id": run_id} == summary
+    # Same input twice means nothing changed, and the dashboard must say so.
+    changed = (await client.get(f"/api/results/{second_id}/diff")).json()
+    assert changed["diff"]["baseline_run_id"] == run_id
+    assert changed["diff"]["new_posts"] == 0
+    assert changed["diff"]["new_campaigns"] == changed["diff"]["ended_campaigns"] == []
+    assert changed["diff"]["emerging_keywords"] == changed["diff"]["fading_keywords"] == []
+    assert changed["diff"]["strategy_refresh_recommended"] is False
+    assert changed["change_report"]["headline"] == "No material changes"
 
 
 async def test_results_before_completion_is_409(client):

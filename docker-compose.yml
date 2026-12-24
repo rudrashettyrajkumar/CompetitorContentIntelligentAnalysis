@@ -7,10 +7,16 @@ services:
       # Works out of the box with the deterministic fake LLM. Add real keys via a
       # .env file (uncomment env_file below) to use the live provider chain.
       LLM_FAKE_MODE: "true"
-      DATABASE_URL: "sqlite:///data/app.db"
+      DATABASE_URL: "sqlite:////data/app.db"
+      # Set ADMIN_TOKEN (24+ characters) in your shell or .env to enable sign-in.
+      ADMIN_TOKEN: "${ADMIN_TOKEN:-}"
       LOG_LEVEL: "INFO"
     # env_file:
     #   - .env
     volumes:
-      - ./data:/app/data
+      - app_data:/data
+      - ./data/imports:/app/data/imports:ro   # files for the "import" adapter
     restart: unless-stopped
+
+volumes:
+  app_data:

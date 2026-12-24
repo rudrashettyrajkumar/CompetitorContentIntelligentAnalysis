@@ -13,7 +13,7 @@ import {
 import { api } from "../api";
 import { Card, StatTile, num } from "../components/ui";
 import {
-  ChartGradients,
+  chartGradients,
   GlassTooltip,
   SERIES,
   axisProps,
@@ -28,6 +28,7 @@ import {
   IconSpark,
 } from "../components/icons";
 import { useQuery } from "../hooks";
+import { label } from "../labels";
 import { useRun } from "../runContext";
 import { Page, RunGate } from "./_shell";
 
@@ -98,13 +99,13 @@ export default function Overview() {
             />
             <StatTile
               label="Top topic"
-              value={<span className="text-base">{summary.data.top_topic ?? "—"}</span>}
+              value={<span className="text-base">{label(summary.data.top_topic)}</span>}
               icon={<IconOpportunities size={16} />}
               accent={SERIES[6]}
             />
             <StatTile
               label="Top format"
-              value={<span className="text-base">{summary.data.top_format ?? "—"}</span>}
+              value={<span className="text-base">{label(summary.data.top_format)}</span>}
               icon={<IconFormats size={16} />}
               accent={SERIES[1]}
             />
@@ -137,7 +138,9 @@ export default function Overview() {
             </p>
             {diff.data.diff.strategy_refresh_recommended && (
               <p className="mt-2 inline-flex rounded-lg bg-warn/12 px-2.5 py-1 text-xs font-medium text-warn ring-1 ring-inset ring-warn/25">
-                Strategy refresh recommended: {diff.data.diff.refresh_reasons.join("; ")}
+                Strategy refresh recommended
+                {diff.data.diff.refresh_reasons.length > 0 &&
+                  `: ${diff.data.diff.refresh_reasons.join("; ")}`}
               </p>
             )}
             <div className="mt-3 grid gap-4 md:grid-cols-2">
@@ -155,7 +158,7 @@ export default function Overview() {
                 <DeltaBars
                   title="Topic engagement shifts"
                   data={diff.data.diff.topic_performance_shifts.map((t) => ({
-                    label: t.topic,
+                    label: label(t.topic),
                     before: t.before,
                     after: t.after,
                   }))}
@@ -172,7 +175,7 @@ export default function Overview() {
           <Card title="Posting cadence by competitor" icon={<IconRuns size={15} />} hover>
             <ResponsiveContainer width="100%" height={280}>
               <BarChart data={profiles.data ?? []} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
-                <ChartGradients />
+                {chartGradients()}
                 <CartesianGrid {...gridProps} />
                 <XAxis
                   dataKey="competitor"
@@ -249,7 +252,7 @@ function EngagementChart({
   return (
     <ResponsiveContainer width="100%" height={280}>
       <AreaChart data={data} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
-        <ChartGradients ids={names.length} />
+        {chartGradients(names.length)}
         <CartesianGrid {...gridProps} />
         <XAxis dataKey="week" {...axisProps} />
         <YAxis {...axisProps} />

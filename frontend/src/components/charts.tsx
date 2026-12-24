@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { label as readable } from "../labels";
 import { Area, AreaChart, ResponsiveContainer } from "recharts";
 
 /** Vivid series palette tuned to read on both the light and dark glass surfaces. */
@@ -25,8 +26,13 @@ export const gridProps = {
   vertical: false,
 } as const;
 
-/** <defs> with a soft vertical gradient per series index, id `grad-{i}`. */
-export function ChartGradients({ ids = SERIES.length }: { ids?: number }) {
+/**
+ * <defs> with a soft vertical gradient per series index, id `grad-{i}`.
+ *
+ * Call it, do not render it as <ChartGradients />: recharts drops children that are neither
+ * its own components nor plain SVG tags, and shapes filled from a missing gradient vanish.
+ */
+export function chartGradients(ids = SERIES.length) {
   return (
     <defs>
       {Array.from({ length: ids }, (_, i) => (
@@ -60,7 +66,7 @@ export function GlassTooltip({
   if (!active || !payload || !payload.length) return null;
   return (
     <div className="glass glass-raised min-w-[9rem] rounded-xl px-3 py-2 text-xs">
-      <div className="mb-1 font-semibold text-ink">{title ?? label}</div>
+      <div className="mb-1 font-semibold text-ink">{title ?? (typeof label === "string" ? readable(label) : label)}</div>
       <div className="space-y-1">
         {payload.map((p, i) => (
           <div key={i} className="flex items-center justify-between gap-4">

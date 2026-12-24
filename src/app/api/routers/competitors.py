@@ -8,7 +8,9 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.api.auth import IsAdmin, require_admin
 from app.api.deps import get_session
+from app.config.settings import get_settings
 from app.core.logging import get_logger
 from app.db.repos import CompetitorRepo
 from app.input.excel import IngestError, ingest_excel
@@ -40,8 +42,11 @@ class CompetitorOut(BaseModel):
     status: str
 
 
-@router.post("/upload", response_model=UploadResponse)
+@router.post("/upload", response_model=UploadResponse, dependencies=[Depends(require_admin)])
 async def upload_competitors(file: UploadFile, session: SessionDep) -> UploadResponse:
+    max_bytes = get_settings().max_upload_bytes
+    if file.size is not None and file.size > max_bytes:
+        raise HTTPException(status_code=413, detail=f"The file is over {max_bytes:,} bytes")
     payload = await file.read()
     try:
         report = ingest_excel(payload)
@@ -87,19 +92,25 @@ def _out(c) -> CompetitorOut:
 
 
 @router.get("", response_model=list[CompetitorOut])
-def list_competitors(session: SessionDep) -> list[CompetitorOut]:
-    return [_out(c) for c in CompetitorRepo(session).list_all(status=None)]
+def list_competitors(session: SessionDep, is_admin: IsAdmin) -> list[CompetitorOut]:
+    repo = CompetitorRepo(session)
+    competitors = repo.list_all(status=None)
+    if not is_admin:
+        visible = repo.ids_in_demo_runs()
+        competitors = [c for c in competitors if c.id in visible]
+    return [_out(c) for c in competitors]
 
 
 @router.get("/{competitor_id}", response_model=CompetitorOut)
-def get_competitor(competitor_id: int, session: SessionDep) -> CompetitorOut:
-    c = CompetitorRepo(session).get(competitor_id)
-    if c is None:
+def get_competitor(competitor_id: int, session: SessionDep, is_admin: IsAdmin) -> CompetitorOut:
+    repo = CompetitorRepo(session)
+    c = repo.get(competitor_id)
+    if c is None or not (is_admin or competitor_id in repo.ids_in_demo_runs()):
         raise HTTPException(status_code=404, detail=f"No competitor {competitor_id}")
     return _out(c)
 
 
-@router.delete("/{competitor_id}", status_code=204)
+@router.delete("/{competitor_id}", status_code=204, dependencies=[Depends(require_admin)])
 def delete_competitor(competitor_id: int, session: SessionDep) -> None:
     if not CompetitorRepo(session).delete(competitor_id):
         raise HTTPException(status_code=404, detail=f"No competitor {competitor_id}")

@@ -1,6 +1,7 @@
 """SchedulerService: cron validation, overlap guard, and a real APScheduler trigger."""
 
 import asyncio
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -38,6 +39,28 @@ def test_cron_validation():
         validate_cron("99 99 * * *")
     with pytest.raises(InvalidCronError):
         make_trigger("@every -2s")
+
+
+@pytest.mark.parametrize(
+    ("field", "expected"),
+    [
+        ("1", {"Mon"}),
+        ("0", {"Sun"}),
+        ("7", {"Sun"}),
+        ("1-5", {"Mon", "Tue", "Wed", "Thu", "Fri"}),
+        ("5-7", {"Fri", "Sat", "Sun"}),
+        ("*/2", {"Sun", "Tue", "Thu", "Sat"}),
+        ("mon,wed", {"Mon", "Wed"}),
+    ],
+)
+def test_weekdays_follow_cron_numbering(field, expected):
+    trigger = make_trigger(f"0 6 * * {field}")
+    now, seen = datetime(2026, 1, 1, tzinfo=UTC), set()
+    for _ in range(14):
+        fire = trigger.get_next_fire_time(None, now)
+        seen.add(fire.strftime("%a"))
+        now = fire + timedelta(seconds=1)
+    assert seen == expected
 
 
 def test_overlap_guard_skips_when_a_run_is_in_progress(factory, monkeypatch):

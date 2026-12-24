@@ -17,13 +17,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from statistics import median
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.analysis.cross import _load_rows, _topic_aggs
 from app.config.settings import CompanyContext, get_company_context
-from app.db.models import Post
-from app.db.repos import CampaignRepo, InsightRepo, StrategyProfileRepo
+from app.db.repos import CampaignRepo, InsightRepo, PostRepo, StrategyProfileRepo
 from app.schemas.strategy_map import (
     CrossCompetitorInsights,
     StrategyProfile,
@@ -144,7 +142,7 @@ def assemble_strategy_inputs(session: Session, *, run_id: int) -> StrategyInputs
         for c in CampaignRepo(session).list_for_run(run_id)
     ]
 
-    texts = list(session.scalars(select(Post.content).where(Post.run_id == run_id)).all())
+    texts = PostRepo(session).contents_for_run(run_id)
 
     return StrategyInputs(
         run_id=run_id,

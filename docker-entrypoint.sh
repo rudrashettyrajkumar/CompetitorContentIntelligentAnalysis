@@ -1,35 +1,20 @@
 #!/bin/sh
 set -e
 
-# Seed a fake-LLM demo run on first boot so the dashboard is populated out of the
-# box. Skips when the DB already has a run (later restarts, real runs, mounted
-# volume). SEED_DEMO=false disables it entirely.
+# Platforms mount volumes owned by root, so start as root, hand the volume to the app user,
+# then drop privileges for good. Seeding and the server never run as root.
+if [ "$(id -u)" = "0" ]; then
+  mkdir -p /data
+  chown -R app:app /data
+  export HOME=/home/app
+  exec setpriv --reuid=app --regid=app --init-groups "$0" "$@"
+fi
+
+# Seed demo data (fake LLM, no quota) so a new deployment has something to show.
+# app.demo decides whether the database is empty; it only adds rows and never drops a
+# table. If seeding fails, the server still starts. SEED_DEMO=false disables it.
 if [ "${SEED_DEMO:-true}" = "true" ]; then
-  python - <<'PY' || true
-import os
-import sqlalchemy as sa
-
-from app.db.engine import _normalize_pg_url  # normalizes postgres:// + pins psycopg2
-
-url = _normalize_pg_url(os.environ.get("DATABASE_URL", "sqlite:///data/app.db"))
-try:
-    eng = sa.create_engine(url)
-    with eng.connect() as c:
-        n = c.execute(sa.text("select count(*) from runs")).scalar()
-    # 0 -> seed (7); >0 -> already populated, skip (0)
-    raise SystemExit(7 if not n else 0)
-except SystemExit:
-    raise
-except Exception:
-    # no DB / no `runs` table yet -> seed
-    raise SystemExit(7)
-PY
-  if [ $? -eq 7 ]; then
-    echo "[entrypoint] seeding demo run..."
-    LLM_FAKE_MODE=true python -m app.demo || echo "[entrypoint] demo seed failed, continuing"
-  else
-    echo "[entrypoint] DB already has data, skipping demo seed"
-  fi
+  python -m app.demo --if-empty || echo "[entrypoint] demo seeding failed, starting without it"
 fi
 
 exec "$@"

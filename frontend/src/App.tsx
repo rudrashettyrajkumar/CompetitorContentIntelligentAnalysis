@@ -17,6 +17,8 @@ import {
   IconRuns,
   IconSun,
 } from "./components/icons";
+import { SignInControl } from "./components/SignIn";
+import { label } from "./labels";
 import Overview from "./pages/Overview";
 import FormatsTopics from "./pages/FormatsTopics";
 import Campaigns from "./pages/Campaigns";
@@ -99,7 +101,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           {runs.length === 0 && <option value="">no runs yet</option>}
           {runs.map((r) => (
             <option key={r.id} value={r.id}>
-              #{r.id} · {r.period_days}d · {r.status}
+              #{r.id} · {r.period_days} days · {label(r.status)}
             </option>
           ))}
         </select>
@@ -114,8 +116,8 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                     : "bg-warn animate-pulse"
               }`}
             />
-            {active.status}
-            {active.stage ? ` · ${active.stage}` : ""}
+            {label(active.status)}
+            {active.stage && active.status !== "completed" ? ` · ${label(active.stage)}` : ""}
           </div>
         )}
       </div>
@@ -191,11 +193,15 @@ export default function App() {
             <IconMenu size={18} />
           </button>
           <Brand />
-          <ThemeToggle />
+          <div className="flex items-center gap-2">
+            <SignInControl />
+            <ThemeToggle />
+          </div>
         </div>
 
         {/* Desktop top bar */}
-        <div className="mb-5 hidden items-center justify-end lg:flex">
+        <div className="mb-5 hidden items-center justify-end gap-2 lg:flex">
+          <SignInControl />
           <ThemeToggle />
         </div>
 

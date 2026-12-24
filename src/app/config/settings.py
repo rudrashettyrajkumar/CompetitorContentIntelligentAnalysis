@@ -5,7 +5,7 @@ from functools import lru_cache
 from pathlib import Path
 
 import yaml
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # parents[3] assumes src/app/config/settings.py under the repo root — true for an
@@ -21,8 +21,16 @@ CONFIG_DIR = PROJECT_ROOT / "config"
 PROMPTS_DIR = PROJECT_ROOT / "prompts"
 
 
+MIN_ADMIN_TOKEN_LENGTH = 24
+
+
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        hide_input_in_errors=True,  # a rejected secret must not be echoed into the logs
+    )
 
     openrouter_api_key: str = ""
     nvidia_api_key: str = ""
@@ -33,6 +41,28 @@ class Settings(BaseSettings):
     apify_token: str = ""
     acknowledge_linkedin_tos: bool = False
     scheduler_enabled: bool = True
+
+    # Sign-in. Without a token nobody can sign in, so the API is read-only demo data.
+    admin_token: SecretStr | None = None
+    session_hours: int = Field(default=12, ge=1, le=24 * 30)
+    cookie_secure: bool = True  # see .env.example for plain-http use
+
+    # Abuse limits, per client address and per minute.
+    rate_limit_reads: int = Field(default=600, ge=1)
+    rate_limit_writes: int = Field(default=30, ge=1)
+    rate_limit_logins: int = Field(default=10, ge=1)
+    # Reverse proxies in front of the app. 0 ignores X-Forwarded-For, which clients can fake.
+    trusted_proxy_hops: int = Field(default=0, ge=0)
+    max_upload_bytes: int = Field(default=5 * 1024 * 1024, ge=1024)
+
+    @field_validator("admin_token")
+    @classmethod
+    def _strong_or_unset(cls, v: SecretStr | None) -> SecretStr | None:
+        if v is None or not v.get_secret_value().strip():
+            return None
+        if len(v.get_secret_value()) < MIN_ADMIN_TOKEN_LENGTH:
+            raise ValueError(f"ADMIN_TOKEN needs at least {MIN_ADMIN_TOKEN_LENGTH} characters")
+        return v
 
     @property
     def any_llm_key(self) -> bool:

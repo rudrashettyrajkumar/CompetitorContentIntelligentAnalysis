@@ -18,6 +18,7 @@ from app.db.models import (
     Post,
     PostIntelligence,
     Run,
+    RunPost,
     Schedule,
 )
 from app.db.models import StrategyProfile as StrategyProfileRow
@@ -32,6 +33,9 @@ from app.schemas.analysis import (
 from app.schemas.collection import CompanyProfile as CompanyProfileIn
 from app.schemas.collection import RawPost
 from app.schemas.intelligence import PostClassification
+
+# Runs with this trigger hold sample data and are the only ones visitors can see.
+DEMO_TRIGGER = "demo"
 
 
 class CompetitorRepo:
@@ -60,6 +64,17 @@ class CompetitorRepo:
         if status:
             stmt = stmt.where(Competitor.status == status)
         return list(self.session.scalars(stmt))
+
+    def ids_in_demo_runs(self) -> set[int]:
+        return set(
+            self.session.scalars(
+                select(Post.competitor_id)
+                .join(RunPost, RunPost.post_id == Post.id)
+                .join(Run, Run.id == RunPost.run_id)
+                .where(Run.trigger == DEMO_TRIGGER)
+                .distinct()
+            )
+        )
 
     def delete(self, competitor_id: int) -> bool:
         competitor = self.get(competitor_id)
@@ -99,16 +114,44 @@ class RunRepo:
     def list_all(self) -> list[Run]:
         return list(self.session.scalars(select(Run).order_by(Run.started_at.desc())))
 
-    def latest_completed(self, before_run_id: int | None = None) -> Run | None:
-        stmt = select(Run).where(Run.status == "completed")
-        if before_run_id is not None:
-            stmt = stmt.where(Run.id < before_run_id)
-        return self.session.scalars(stmt.order_by(Run.id.desc())).first()
+    def comparable_baseline(self, run: Run) -> Run | None:
+        """The latest earlier completed run it is fair to diff ``run`` against.
+
+        Same period, adapter and competitor filter, and with posts: comparing 7 days with
+        90, or against a run that collected nothing, reports changes that never happened.
+        Demo runs only compare with demo runs.
+        """
+        has_posts = select(RunPost.id).where(RunPost.run_id == Run.id).exists()
+        is_demo = Run.trigger == DEMO_TRIGGER
+        same_kind = is_demo if run.trigger == DEMO_TRIGGER else ~is_demo
+        candidates = self.session.scalars(
+            select(Run)
+            .where(
+                Run.status == "completed",
+                Run.id < run.id,
+                Run.period_days == run.period_days,
+                Run.adapter == run.adapter,
+                same_kind,
+                has_posts,
+            )
+            .order_by(Run.id.desc())
+        )
+        wanted = sorted(run.competitor_ids or [])
+        return next((r for r in candidates if sorted(r.competitor_ids or []) == wanted), None)
 
     def any_in_progress(self) -> Run | None:
         return self.session.scalars(
             select(Run).where(Run.status.in_(("pending", "running"))).order_by(Run.id.desc())
         ).first()
+
+    def fail_interrupted(self) -> int:
+        """Fail runs left in progress by a process that stopped. Call only at startup."""
+        stuck = self.session.scalars(select(Run).where(Run.status.in_(("pending", "running"))))
+        count = 0
+        for run in stuck:
+            self.finish(run.id, error="interrupted: the server stopped during this run")
+            count += 1
+        return count
 
     def record_timing(self, run_id: int, stage: str, seconds: float) -> None:
         run = self.session.get(Run, run_id)
@@ -192,16 +235,22 @@ class PostRepo:
         posts: list[RawPost],
         source_adapter: str,
     ) -> list[Post]:
-        """Insert posts whose URL is not already stored. Dedup is global on URL."""
+        """Store posts not seen before and link every given post to the run.
+
+        Post rows are unique on URL across runs. Returns only the newly created rows.
+        """
         if not posts:
             return []
-        incoming = {p.url for p in posts}
-        already = set(self.session.scalars(select(Post.url).where(Post.url.in_(incoming))).all())
-        created: list[Post] = []
+        observed: dict[str, RawPost] = {}
         for post in posts:
-            if post.url in already:
+            observed.setdefault(post.url, post)  # first one wins within a batch
+        stored = {
+            row.url: row for row in self.session.scalars(select(Post).where(Post.url.in_(observed)))
+        }
+        created: list[Post] = []
+        for post in observed.values():
+            if post.url in stored:
                 continue
-            already.add(post.url)  # guard against dupes within this batch
             row = Post(
                 competitor_id=competitor_id,
                 run_id=run_id,
@@ -217,8 +266,27 @@ class PostRepo:
             )
             self.session.add(row)
             created.append(row)
+            stored[post.url] = row
         self.session.flush()
+        self._link_to_run(run_id, {stored[url].id: post for url, post in observed.items()})
         return created
+
+    def _link_to_run(self, run_id: int, observed: dict[int, RawPost]) -> None:
+        linked = {
+            row.post_id: row
+            for row in self.session.scalars(
+                select(RunPost).where(RunPost.run_id == run_id, RunPost.post_id.in_(observed))
+            )
+        }
+        for post_id, post in observed.items():
+            link = linked.get(post_id)
+            if link is None:
+                link = RunPost(run_id=run_id, post_id=post_id)
+                self.session.add(link)
+            link.reactions = post.reactions
+            link.comments = post.comments
+            link.reposts = post.reposts
+        self.session.flush()
 
     def list_for_competitor(self, competitor_id: int) -> list[Post]:
         return list(
@@ -229,8 +297,23 @@ class PostRepo:
 
     def count_for_run(self, run_id: int) -> int:
         return (
-            self.session.scalar(select(func.count()).select_from(Post).where(Post.run_id == run_id))
+            self.session.scalar(
+                select(func.count()).select_from(RunPost).where(RunPost.run_id == run_id)
+            )
             or 0
+        )
+
+    def ids_for_run(self, run_id: int) -> set[int]:
+        return set(self.session.scalars(select(RunPost.post_id).where(RunPost.run_id == run_id)))
+
+    def contents_for_run(self, run_id: int) -> list[str]:
+        return list(
+            self.session.scalars(
+                select(Post.content)
+                .join(RunPost, RunPost.post_id == Post.id)
+                .where(RunPost.run_id == run_id)
+                .order_by(Post.id)
+            )
         )
 
     def count_all(self) -> int:
@@ -255,7 +338,12 @@ class PostIntelligenceRepo:
     def unclassified(self, run_id: int, prompt_versions: dict[str, int]) -> list[Post]:
         """Posts in the run with no intelligence row, or a row from stale prompt versions."""
         posts = list(
-            self.session.scalars(select(Post).where(Post.run_id == run_id).order_by(Post.id))
+            self.session.scalars(
+                select(Post)
+                .join(RunPost, RunPost.post_id == Post.id)
+                .where(RunPost.run_id == run_id)
+                .order_by(Post.id)
+            )
         )
         stale: list[Post] = []
         for post in posts:
@@ -300,8 +388,8 @@ class PostIntelligenceRepo:
         return list(
             self.session.scalars(
                 select(PostIntelligence)
-                .join(Post, Post.id == PostIntelligence.post_id)
-                .where(Post.run_id == run_id)
+                .join(RunPost, RunPost.post_id == PostIntelligence.post_id)
+                .where(RunPost.run_id == run_id)
                 .order_by(PostIntelligence.post_id)
             )
         )
@@ -311,8 +399,8 @@ class PostIntelligenceRepo:
             self.session.scalar(
                 select(func.count())
                 .select_from(PostIntelligence)
-                .join(Post, Post.id == PostIntelligence.post_id)
-                .where(Post.run_id == run_id)
+                .join(RunPost, RunPost.post_id == PostIntelligence.post_id)
+                .where(RunPost.run_id == run_id)
             )
             or 0
         )
@@ -342,25 +430,33 @@ class AnalysisRepo:
         stmt = (
             select(
                 Post.id.label("post_id"),
-                Post.reactions.label("reactions"),
-                Post.comments.label("comments"),
-                Post.reposts.label("reposts"),
+                RunPost.reactions.label("reactions"),
+                RunPost.comments.label("comments"),
+                RunPost.reposts.label("reposts"),
                 CompanyProfile.followers.label("followers"),
             )
+            .join(RunPost, RunPost.post_id == Post.id)
             .join(PostIntelligence, PostIntelligence.post_id == Post.id)
             .outerjoin(CompanyProfile, CompanyProfile.competitor_id == Post.competitor_id)
-            .where(Post.run_id == run_id)
+            .where(RunPost.run_id == run_id)
             .order_by(Post.id)
         )
         return list(self.session.execute(stmt))
 
-    def set_post_scores(self, scores: dict) -> None:
-        """``scores``: ``{post_id: PostScore}``. Writes score/rate/metrics_complete."""
+    def set_post_scores(self, run_id: int, scores: dict) -> None:
+        """``scores``: ``{post_id: PostScore}``. Writes the run's own scores, and mirrors
+        them onto ``post_intelligence`` as the latest known values."""
         if not scores:
             return
-        rows = self.session.scalars(
-            select(PostIntelligence).where(PostIntelligence.post_id.in_(list(scores)))
-        ).all()
+        post_ids = list(scores)
+        rows = [
+            *self.session.scalars(
+                select(RunPost).where(RunPost.run_id == run_id, RunPost.post_id.in_(post_ids))
+            ),
+            *self.session.scalars(
+                select(PostIntelligence).where(PostIntelligence.post_id.in_(post_ids))
+            ),
+        ]
         for row in rows:
             score = scores[row.post_id]
             row.engagement_score = score.engagement_score
@@ -384,13 +480,14 @@ class AnalysisRepo:
                 PostIntelligence.sub_topic.label("sub_topic"),
                 PostIntelligence.cta.label("cta"),
                 PostIntelligence.keywords.label("keywords"),
-                PostIntelligence.engagement_score.label("engagement_score"),
-                PostIntelligence.engagement_rate.label("engagement_rate"),
-                PostIntelligence.metrics_complete.label("metrics_complete"),
+                RunPost.engagement_score.label("engagement_score"),
+                RunPost.engagement_rate.label("engagement_rate"),
+                RunPost.metrics_complete.label("metrics_complete"),
             )
+            .join(RunPost, RunPost.post_id == Post.id)
             .join(PostIntelligence, PostIntelligence.post_id == Post.id)
             .join(Competitor, Competitor.id == Post.competitor_id)
-            .where(Post.run_id == run_id)
+            .where(RunPost.run_id == run_id)
             .order_by(Post.id)
         )
         return list(self.session.execute(stmt))

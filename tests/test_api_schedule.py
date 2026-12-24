@@ -6,6 +6,7 @@ import httpx
 import pytest
 
 from app.api.main import create_app
+from conftest import ADMIN_HEADERS
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SAMPLE = PROJECT_ROOT / "data" / "input" / "sample_competitors.xlsx"
@@ -24,7 +25,9 @@ async def client(tmp_path, monkeypatch):
     app = create_app()
     async with httpx.ASGITransport(app=app) as transport:
         async with app.router.lifespan_context(app):
-            async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
+            async with httpx.AsyncClient(
+                transport=transport, base_url="http://test", headers=ADMIN_HEADERS
+            ) as c:
                 yield c
     get_settings.cache_clear()
     get_app_config.cache_clear()
@@ -63,3 +66,26 @@ async def test_default_cron_when_omitted(client):
     assert resp.status_code == 201
     assert resp.json()["cron"]  # filled from config: loop.default_cron
     assert resp.json()["period_days"] == 7
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"period_days": -5},
+        {"period_days": 31},
+        {"adapter": "nonsense"},
+        {"cron": "@every 5s"},
+        {"cron": "* * * * *"},
+        {"cron": "0,1 6 * * *"},
+        {"cron": "0 0 30 2 *"},
+    ],
+)
+async def test_unusable_schedules_are_rejected(client, bad):
+    resp = await client.post("/api/schedule", json=bad)
+    assert resp.status_code == 422, resp.text
+    assert (await client.get("/api/schedule")).json() == []
+
+
+async def test_number_of_schedules_is_capped(client):
+    codes = [(await client.post("/api/schedule", json={})).status_code for _ in range(21)]
+    assert codes == [201] * 20 + [409]

@@ -1,5 +1,10 @@
 // Hand-kept mirror of the FastAPI response models (EPIC-07).
 
+export interface AuthState {
+  signed_in: boolean;
+  sign_in_available: boolean;
+}
+
 export interface Competitor {
   id: number;
   name: string;

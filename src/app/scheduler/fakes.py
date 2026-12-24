@@ -11,14 +11,15 @@ from app.schemas.loop import ChangeReport
 def _change_report_responder(_system: str, user: str) -> dict:
     m = re.search(r"current run (\d+)", user)
     b = re.search(r"baseline run (\d+)", user)
-    new_kw = "'emerging'" in user or "emerging_keywords" in user
+    new_kw = re.search(r"'emerging_keywords': \[[^\]]", user) is not None
+    new_campaigns = re.search(r"'new_campaigns': \[[^\]]", user) is not None
     return ChangeReport(
         headline="Competitor activity shifted this period"
-        if "new_campaigns" in user
+        if new_campaigns or new_kw
         else "Steady period, minor movement",
         narrative=(
             f"Comparing run {m.group(1) if m else '?'} against {b.group(1) if b else '?'}: "
-            f"post volume and campaign mix moved. "
+            "content activity moved. "
             + ("New keywords are gaining share — brief the team to respond. " if new_kw else "")
             + "Recommend a review of the affected pillars."
         ),

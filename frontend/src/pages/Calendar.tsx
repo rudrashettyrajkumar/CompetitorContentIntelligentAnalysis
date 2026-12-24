@@ -3,6 +3,7 @@ import { api } from "../api";
 import { Card, Empty } from "../components/ui";
 import { IconClose } from "../components/icons";
 import { useQuery } from "../hooks";
+import { label } from "../labels";
 import { useRun } from "../runContext";
 import { Page, RunGate } from "./_shell";
 import type { CalendarEntry } from "../types";
@@ -35,7 +36,7 @@ export default function Calendar() {
             <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
               <span className="text-sm text-muted">{cal.data?.calendar.cadence_note}</span>
               <span className={`pill ${cal.data?.valid ? "tag-ok" : "tag-bad"}`}>
-                {cal.data?.valid ? "valid" : "invalid"}
+                {cal.data?.valid ? "Plan checks passed" : "Plan checks failed"}
               </span>
               <div className="flex flex-wrap gap-2">
                 {pillars.map((p) => (
@@ -84,8 +85,8 @@ export default function Calendar() {
                         >
                           {e.pillar}
                         </span>
-                        <div className="mt-1 text-[11px] font-medium text-ink">{e.topic}</div>
-                        <div className="text-[10px] text-muted">{e.format}</div>
+                        <div className="mt-1 text-[11px] font-medium text-ink">{label(e.topic)}</div>
+                        <div className="text-[10px] text-muted">{label(e.format)}</div>
                       </div>
                     )}
                   </button>
@@ -105,9 +106,9 @@ export default function Calendar() {
               >
                 <dl className="grid grid-cols-2 gap-2.5 text-sm sm:grid-cols-4">
                   <Detail label="Pillar" value={selected.pillar} accent={colorFor(selected.pillar)} />
-                  <Detail label="Topic" value={selected.topic} />
-                  <Detail label="Format" value={selected.format} />
-                  <Detail label="CTA" value={selected.cta} />
+                  <Detail label="Topic" value={label(selected.topic)} />
+                  <Detail label="Format" value={label(selected.format)} />
+                  <Detail label="CTA" value={label(selected.cta)} />
                 </dl>
                 <p className="mt-3 text-sm text-ink/85">{selected.objective}</p>
                 {selected.opportunity_ref != null &&

@@ -147,6 +147,7 @@ render time and that `output_schema` resolves to a registered Pydantic model.
 - `company_profiles` — competitor_id, description, followers, geo, services (JSON), positioning, fetched_at
 - `posts` — competitor_id, run_id, posted_at, url (unique), content, raw_format, reactions, comments, reposts, source_adapter
 - `post_intelligence` — post_id, format, topic, sub_topic, cta, hashtags (JSON), keywords (JSON), engagement_score, engagement_rate, prompt_versions (JSON)
+- `run_posts` — run_id, post_id, reactions, comments, reposts, engagement_score/rate; the posts each run analysed, with the metrics it saw. `posts.run_id` is only the run that first stored the post
 - `campaigns` — competitor_id, run_id, name, theme, objective, post_ids (JSON), start/end, formats, keywords, hashtags, cta, audience, total_engagement, top_post_id
 - `runs` — id, started_at, finished_at, period_days, adapter, status, stage, error,
   stage_timings (JSON `{stage: seconds}`), trigger (`manual` | `scheduled`), competitor_ids (JSON)
