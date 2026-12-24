@@ -2,15 +2,13 @@ import { useState } from "react";
 import { api } from "../api";
 import { Card, Empty, num } from "../components/ui";
 import { IconArrowUpRight, IconCampaigns } from "../components/icons";
-import { useQuery } from "../hooks";
+import { useRunQuery } from "../hooks";
 import { label } from "../labels";
-import { useRun } from "../runContext";
 import { Page, RunGate } from "./_shell";
 
 export default function Campaigns() {
-  const { runId } = useRun();
-  const campaigns = useQuery(() => api.campaigns(runId!), [runId]);
-  const posts = useQuery(() => api.posts(runId!, "limit=100000"), [runId]);
+  const campaigns = useRunQuery(api.campaigns);
+  const posts = useRunQuery((r) => api.posts(r, "limit=100000"));
   const [open, setOpen] = useState<number | null>(null);
 
   const postById = new Map((posts.data?.items ?? []).map((p) => [p.post_id, p]));

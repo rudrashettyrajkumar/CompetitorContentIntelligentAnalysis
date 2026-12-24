@@ -27,9 +27,8 @@ import {
   IconRuns,
   IconSpark,
 } from "../components/icons";
-import { useQuery } from "../hooks";
+import { useRunQuery } from "../hooks";
 import { label } from "../labels";
-import { useRun } from "../runContext";
 import { Page, RunGate } from "./_shell";
 
 function isoWeek(d: Date): string {
@@ -47,11 +46,10 @@ function isoWeek(d: Date): string {
 }
 
 export default function Overview() {
-  const { runId } = useRun();
-  const summary = useQuery(() => api.summary(runId!), [runId]);
-  const profiles = useQuery(() => api.profiles(runId!), [runId]);
-  const posts = useQuery(() => api.posts(runId!, "limit=100000&sort=posted_at&order=asc"), [runId]);
-  const diff = useQuery(() => api.diff(runId!), [runId]);
+  const summary = useRunQuery(api.summary);
+  const profiles = useRunQuery(api.profiles);
+  const posts = useRunQuery((r) => api.posts(r, "limit=100000&sort=posted_at&order=asc"));
+  const diff = useRunQuery(api.diff);
 
   return (
     <Page

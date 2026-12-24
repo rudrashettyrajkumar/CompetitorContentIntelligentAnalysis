@@ -2,18 +2,16 @@ import { useState } from "react";
 import { api } from "../api";
 import { Card, Empty } from "../components/ui";
 import { IconClose } from "../components/icons";
-import { useQuery } from "../hooks";
+import { useRunQuery } from "../hooks";
 import { label } from "../labels";
-import { useRun } from "../runContext";
 import { Page, RunGate } from "./_shell";
 import type { CalendarEntry } from "../types";
 
 const PALETTE = ["#818cf8", "#22d3ee", "#34d399", "#fbbf24", "#fb7185", "#c084fc", "#2dd4bf", "#f472b6"];
 
 export default function Calendar() {
-  const { runId } = useRun();
-  const cal = useQuery(() => api.calendar(runId!), [runId]);
-  const opps = useQuery(() => api.opportunities(runId!), [runId]);
+  const cal = useRunQuery(api.calendar);
+  const opps = useRunQuery(api.opportunities);
   const [selected, setSelected] = useState<CalendarEntry | null>(null);
 
   const entries = cal.data?.calendar.entries ?? [];

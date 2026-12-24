@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useRun } from "./runContext";
 
 export interface QueryState<T> {
   data: T | null;
@@ -7,7 +8,8 @@ export interface QueryState<T> {
   reload: () => void;
 }
 
-export function useQuery<T>(fn: () => Promise<T>, deps: unknown[]): QueryState<T> {
+/** Runs `fn` when `deps` change. A null `fn` means "not yet": it stays loading, asks nothing. */
+export function useQuery<T>(fn: (() => Promise<T>) | null, deps: unknown[]): QueryState<T> {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -16,11 +18,12 @@ export function useQuery<T>(fn: () => Promise<T>, deps: unknown[]): QueryState<T
   fnRef.current = fn;
 
   useEffect(() => {
+    const run = fnRef.current;
+    if (!run) return;
     let alive = true;
     setLoading(true);
     setError(null);
-    fnRef
-      .current()
+    run()
       .then((d) => alive && setData(d))
       .catch((e) => alive && setError(String(e.message || e)))
       .finally(() => alive && setLoading(false));
@@ -32,6 +35,12 @@ export function useQuery<T>(fn: () => Promise<T>, deps: unknown[]): QueryState<T
 
   const reload = useCallback(() => setTick((t) => t + 1), []);
   return { data, error, loading, reload };
+}
+
+/** Results of the active run. The run is unknown until the list of runs has loaded. */
+export function useRunQuery<T>(fn: (runId: number) => Promise<T>): QueryState<T> {
+  const { runId } = useRun();
+  return useQuery(runId === null ? null : () => fn(runId), [runId]);
 }
 
 export function usePolling(fn: () => void, ms: number, active: boolean) {
