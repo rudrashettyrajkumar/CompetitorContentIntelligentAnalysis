@@ -14,6 +14,7 @@ React/Vite. LLMs via OpenRouter free models with NVIDIA NIM → Groq fallback.
 make install
 cp .env.example .env        # set ADMIN_TOKEN to sign in; for offline use set LLM_FAKE_MODE=true
 make test                   # offline test suite (Python)
+npm --prefix frontend test  # dashboard tests (after make frontend)
 make demo                   # add a demo run on mock data (never touches other data)
 make frontend               # build the React dashboard -> frontend/dist
 make run                    # serve API + dashboard on http://localhost:8000
