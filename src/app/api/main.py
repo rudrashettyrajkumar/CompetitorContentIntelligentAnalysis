@@ -70,6 +70,23 @@ def create_app() -> FastAPI:
     return app
 
 
+def _safe_static_file(root: Path, requested: str) -> Path | None:
+    """The file under ``root`` that ``requested`` names, or ``None`` if there is none.
+
+    ``requested`` arrives percent-decoded, so it may hold ``..``, backslashes, a drive
+    letter or NUL. Resolving first and then checking containment covers all of them, and
+    symlinks that point outside ``root``.
+    """
+    base = root.resolve()
+    try:
+        candidate = (base / requested).resolve()
+        if candidate.is_relative_to(base) and candidate.is_file():
+            return candidate
+    except (OSError, ValueError):  # NUL byte, over-long or otherwise unusable path
+        pass
+    return None
+
+
 def _mount_frontend(app: FastAPI) -> None:
     """Serve the built SPA at / with a history-API fallback. No-op if not built."""
     dist = FRONTEND_DIST
@@ -89,9 +106,9 @@ def _mount_frontend(app: FastAPI) -> None:
     def _spa_fallback(full_path: str) -> FileResponse:
         if full_path.startswith("api/"):
             raise HTTPException(status_code=404, detail="Not found")
-        candidate = dist / full_path
-        if candidate.is_file():
-            return FileResponse(candidate)
+        static_file = _safe_static_file(dist, full_path)
+        if static_file is not None:
+            return FileResponse(static_file)
         return FileResponse(index)  # client-side routing owns everything else
 
 
