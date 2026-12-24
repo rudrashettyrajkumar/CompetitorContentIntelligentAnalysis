@@ -26,8 +26,13 @@ export const gridProps = {
   vertical: false,
 } as const;
 
-/** <defs> with a soft vertical gradient per series index, id `grad-{i}`. */
-export function ChartGradients({ ids = SERIES.length }: { ids?: number }) {
+/**
+ * <defs> with a soft vertical gradient per series index, id `grad-{i}`.
+ *
+ * Call it, do not render it as <ChartGradients />: recharts drops children that are neither
+ * its own components nor plain SVG tags, and shapes filled from a missing gradient vanish.
+ */
+export function chartGradients(ids = SERIES.length) {
   return (
     <defs>
       {Array.from({ length: ids }, (_, i) => (

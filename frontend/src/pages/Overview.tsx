@@ -13,7 +13,7 @@ import {
 import { api } from "../api";
 import { Card, StatTile, num } from "../components/ui";
 import {
-  ChartGradients,
+  chartGradients,
   GlassTooltip,
   SERIES,
   axisProps,
@@ -175,7 +175,7 @@ export default function Overview() {
           <Card title="Posting cadence by competitor" icon={<IconRuns size={15} />} hover>
             <ResponsiveContainer width="100%" height={280}>
               <BarChart data={profiles.data ?? []} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
-                <ChartGradients />
+                {chartGradients()}
                 <CartesianGrid {...gridProps} />
                 <XAxis
                   dataKey="competitor"
@@ -252,7 +252,7 @@ function EngagementChart({
   return (
     <ResponsiveContainer width="100%" height={280}>
       <AreaChart data={data} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
-        <ChartGradients ids={names.length} />
+        {chartGradients(names.length)}
         <CartesianGrid {...gridProps} />
         <XAxis dataKey="week" {...axisProps} />
         <YAxis {...axisProps} />

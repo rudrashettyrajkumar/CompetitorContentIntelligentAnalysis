@@ -13,7 +13,7 @@ import {
 } from "recharts";
 import { api } from "../api";
 import { Card, Pill, Table, num } from "../components/ui";
-import { ChartGradients, GlassTooltip, axisProps, gridProps } from "../components/charts";
+import { chartGradients, GlassTooltip, axisProps, gridProps } from "../components/charts";
 import { IconArrowUpRight, IconFormats, IconOpportunities } from "../components/icons";
 import { useQuery } from "../hooks";
 import { label } from "../labels";
@@ -76,7 +76,7 @@ export default function FormatsTopics() {
           <Card title="Format performance" icon={<IconFormats size={15} />} hover>
             <ResponsiveContainer width="100%" height={240}>
               <BarChart data={formats.data ?? []} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
-                <ChartGradients />
+                {chartGradients()}
                 <CartesianGrid {...gridProps} />
                 <XAxis dataKey="format" tickFormatter={label} {...axisProps} interval={0} angle={-25} textAnchor="end" height={70} />
                 <YAxis {...axisProps} />
@@ -91,7 +91,7 @@ export default function FormatsTopics() {
 
           <Card title="Topic performance" icon={<IconOpportunities size={15} />} hover>
             <ResponsiveContainer width="100%" height={240}>
-              <BarChart data={topics.data ?? []} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
+              <BarChart data={topics.data ?? []} margin={{ top: 8, right: 8, left: 12, bottom: 0 }}>
                 <defs>
                   <linearGradient id="grad-topic" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor="#67e8f9" stopOpacity={0.95} />
