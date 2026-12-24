@@ -120,6 +120,7 @@ def test_entrypoint_seeds_and_then_starts_the_server(tmp_path):
         **os.environ,
         "DATABASE_URL": f"sqlite:///{db.as_posix()}",
         "SEED_DEMO": "true",
+        "PYTHONIOENCODING": "utf-8",  # Windows pipes default to cp1252
         "PATH": os.pathsep.join([str(Path(sys.executable).parent), os.environ["PATH"]]),
     }
 
