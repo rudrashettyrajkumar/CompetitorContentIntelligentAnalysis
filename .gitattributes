@@ -1,0 +1,2 @@
+# A CRLF shebang line stops the container from starting.
+*.sh text eol=lf

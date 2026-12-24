@@ -6,10 +6,19 @@ cross insights / top content → AI strategy (pillars, opportunities, 30-day cal
 Everything lands in the SQLite DB, so `make frontend && make run` (or `make dashboard`)
 then serves a fully populated dashboard at http://localhost:8000.
 
-The demo rebuilds its SQLite database each run so the schema always matches the code.
+The demo only ever adds rows. It never drops or clears a table, and it does nothing when the
+database holds anything that is not demo data. ``--if-empty`` (used at container boot) also
+does nothing once a demo run has completed. If the database cannot be read, it exits with an
+error and writes nothing.
 """
 
 from __future__ import annotations
+
+import argparse
+import sys
+
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
 from app.analysis.graph import analyze_run
 from app.analysis.mapping_fakes import register_mapping_fakes
@@ -27,8 +36,8 @@ from app.core.prompt_registry import PromptRegistry
 from app.datasources.base import get_datasource, resolve_period_days
 from app.datasources.collector import collect_for_run
 from app.db.engine import build_engine, build_session_factory, init_db
-from app.db.models import Base
 from app.db.repos import (
+    DEMO_TRIGGER,
     CampaignRepo,
     CompetitorRepo,
     PostIntelligenceRepo,
@@ -38,22 +47,56 @@ from app.db.repos import (
 from app.input.excel import ingest_excel
 from app.intelligence.fakes import register_classification_fakes
 from app.intelligence.graph import classify_posts_for_run
+from app.scheduler.fakes import register_loop_fakes
+from app.scheduler.loop import run_loop_step
 from app.strategy.fakes import register_strategy_fakes
 from app.strategy.graph import run_strategy_stage
 
 SAMPLE_XLSX = PROJECT_ROOT / "data" / "input" / "sample_competitors.xlsx"
 
 
-def main() -> None:
-    settings = get_settings()
+def skip_reason(session: Session, *, if_empty: bool) -> str | None:
+    """Why the demo must not write to this database, or ``None`` when it may."""
+    runs = RunRepo(session).list_all()
+    if any(run.trigger != DEMO_TRIGGER for run in runs):
+        return "the database holds runs that are not demo data"
+    if not runs and CompetitorRepo(session).list_all(status=None):
+        return "the database holds uploaded competitors"
+    if if_empty and any(run.status == "completed" for run in runs):
+        return "the demo data is already there"
+    return None
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m app.demo", description="Seed demo data.")
+    parser.add_argument(
+        "--if-empty", action="store_true", help="do nothing if demo data already exists"
+    )
+    args = parser.parse_args(argv)
+    try:
+        return _seed(if_empty=args.if_empty)
+    except SQLAlchemyError as exc:
+        # The driver's message can include the connection string, so name the type only.
+        print(f"demo: database error ({type(exc).__name__}), nothing seeded", file=sys.stderr)
+        return 1
+
+
+def _seed(*, if_empty: bool) -> int:
+    # The demo never spends LLM quota, whatever the environment says.
+    settings = get_settings().model_copy(update={"llm_fake_mode": True})
     app_config = get_app_config()
     configure_logging(settings.log_level, json_output=False)
     log = get_logger("demo")
 
     engine = build_engine(settings.database_url)
-    Base.metadata.drop_all(engine)  # deterministic, schema-fresh demo run
     init_db(engine)
     session = build_session_factory(engine)()
+    reason = skip_reason(session, if_empty=if_empty)
+    if reason:
+        print(f"demo: skipped, {reason}. Point DATABASE_URL at a new database to seed one.")
+        session.close()
+        engine.dispose()
+        return 0
 
     report = ingest_excel(SAMPLE_XLSX)
     log.info(
@@ -63,7 +106,8 @@ def main() -> None:
         warnings=len(report.warnings),
     )
     competitor_repo = CompetitorRepo(session)
-    for competitor in report.accepted:
+    # Only the sample companies: demo runs are public, uploaded competitors are not.
+    competitors = [
         competitor_repo.upsert(
             name=competitor.name,
             linkedin_url=competitor.linkedin_url,
@@ -71,14 +115,15 @@ def main() -> None:
             market=competitor.market,
             priority=competitor.priority,
         )
+        for competitor in report.accepted
+    ]
     session.commit()
 
-    competitors = competitor_repo.list_all(status="active")
     period_days = resolve_period_days(None, app_config)
     adapter = get_datasource("mock", settings, app_config)
 
     run_repo = RunRepo(session)
-    run = run_repo.create(period_days=period_days, adapter=adapter.name)
+    run = run_repo.create(period_days=period_days, adapter=adapter.name, trigger=DEMO_TRIGGER)
     result = collect_for_run(
         session,
         run_id=run.id,
@@ -94,6 +139,7 @@ def main() -> None:
     register_classification_fakes(fake_llm)
     register_mapping_fakes(fake_llm)
     register_strategy_fakes(fake_llm)
+    register_loop_fakes(fake_llm)
     router = ModelRouter(settings, get_models_config(), fake_llm=fake_llm)
     classify = classify_posts_for_run(session, run_id=run.id, router=router, registry=registry)
     session.commit()
@@ -109,6 +155,9 @@ def main() -> None:
     # --- EPIC-06: strategy -> opportunities -> calendar (offline FakeStrategyAgent) ---
     strategy = run_strategy_stage(session, run_id=run.id, router=router, registry=registry)
     session.commit()
+
+    # --- EPIC-08: "what changed" against the previous demo run, when there is one ---
+    run_loop_step(session, run_id=run.id, router=router, registry=registry)
 
     profile_repo = ProfileRepo(session)
     pi_repo = PostIntelligenceRepo(session)
@@ -207,6 +256,7 @@ def main() -> None:
 
     session.close()
     engine.dispose()
+    return 0
 
 
 def _tally(values) -> dict[str, int]:
@@ -217,4 +267,4 @@ def _tally(values) -> dict[str, int]:
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

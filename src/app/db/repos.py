@@ -34,6 +34,9 @@ from app.schemas.collection import CompanyProfile as CompanyProfileIn
 from app.schemas.collection import RawPost
 from app.schemas.intelligence import PostClassification
 
+# Runs with this trigger hold sample data and are the only ones visitors can see.
+DEMO_TRIGGER = "demo"
+
 
 class CompetitorRepo:
     def __init__(self, session: Session) -> None:
@@ -61,6 +64,17 @@ class CompetitorRepo:
         if status:
             stmt = stmt.where(Competitor.status == status)
         return list(self.session.scalars(stmt))
+
+    def ids_in_demo_runs(self) -> set[int]:
+        return set(
+            self.session.scalars(
+                select(Post.competitor_id)
+                .join(RunPost, RunPost.post_id == Post.id)
+                .join(Run, Run.id == RunPost.run_id)
+                .where(Run.trigger == DEMO_TRIGGER)
+                .distinct()
+            )
+        )
 
     def delete(self, competitor_id: int) -> bool:
         competitor = self.get(competitor_id)
@@ -108,7 +122,8 @@ class RunRepo:
         Demo runs only compare with demo runs.
         """
         has_posts = select(RunPost.id).where(RunPost.run_id == Run.id).exists()
-        same_kind = Run.trigger == "demo" if run.trigger == "demo" else Run.trigger != "demo"
+        is_demo = Run.trigger == DEMO_TRIGGER
+        same_kind = is_demo if run.trigger == DEMO_TRIGGER else ~is_demo
         candidates = self.session.scalars(
             select(Run)
             .where(
@@ -128,6 +143,15 @@ class RunRepo:
         return self.session.scalars(
             select(Run).where(Run.status.in_(("pending", "running"))).order_by(Run.id.desc())
         ).first()
+
+    def fail_interrupted(self) -> int:
+        """Fail runs left in progress by a process that stopped. Call only at startup."""
+        stuck = self.session.scalars(select(Run).where(Run.status.in_(("pending", "running"))))
+        count = 0
+        for run in stuck:
+            self.finish(run.id, error="interrupted: the server stopped during this run")
+            count += 1
+        return count
 
     def record_timing(self, run_id: int, stage: str, seconds: float) -> None:
         run = self.session.get(Run, run_id)
