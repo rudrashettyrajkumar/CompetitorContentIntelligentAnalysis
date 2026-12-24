@@ -12,13 +12,13 @@ React/Vite. LLMs via OpenRouter free models with NVIDIA NIM → Groq fallback.
 
 ```bash
 make install
-cp .env.example .env        # add API keys, or leave empty for offline fake mode
+cp .env.example .env        # set ADMIN_TOKEN to sign in; for offline use set LLM_FAKE_MODE=true
 make test                   # offline test suite (Python)
-make demo                   # end-to-end pipeline on mock data, no quota spent
+make demo                   # add a demo run on mock data (never touches other data)
 make frontend               # build the React dashboard -> frontend/dist
 make run                    # serve API + dashboard on http://localhost:8000
 
-# ...or in one shot: fresh demo data + built SPA + server
+# ...or in one shot: demo data + built SPA + server
 make dashboard
 ```
 
@@ -27,6 +27,17 @@ Or with Docker (self-seeds a demo run on first boot):
 ```bash
 docker compose up --build   # http://localhost:8000
 ```
+
+Python packages are locked in `uv.lock` and frontend packages in `package-lock.json`. The
+Makefile expects Linux, macOS or WSL. On Windows, run `uv sync --locked --extra dev`, then
+use the programs in `.venv\Scripts`.
+
+### Access
+
+Visitors get a read-only view of demo runs. Uploading competitors, starting runs, managing
+schedules, deleting, and seeing your own results need the `ADMIN_TOKEN` (24+ characters):
+use **Sign in** in the dashboard, or `Authorization: Bearer <token>` from a script. Without
+an `ADMIN_TOKEN` nobody can sign in. There is one administrator and no user accounts.
 
 ### Dashboard
 
@@ -44,18 +55,14 @@ Dev mode: `cd frontend && npm run dev` (Vite on :5173, proxies `/api` to :8000).
 
 ### API
 
-`GET /api/health` · `POST /api/competitors/upload` · `GET/DELETE /api/competitors[/{id}]`
+`GET /api/health` · `GET /api/auth/me` · `POST /api/auth/{login|logout}` · `POST /api/competitors/upload` · `GET/DELETE /api/competitors[/{id}]`
 · `POST /api/runs` (202 + background pipeline) · `GET /api/runs[/{id}]` (status + stage
 timings) · `GET /api/results/{run_id}/{summary|posts|formats|topics|keywords|campaigns|
 profiles|cross|top-content|strategy|opportunities|calendar|diff}` · `GET
 /api/exports/{run_id}.{json|xlsx}` · `GET/POST/DELETE /api/schedule` (EPIC-08).
-Results routes return **404** for an unknown run and **409** (RFC 7807 body) while a run
-is still processing.
-
-### Screenshots
-
-_Add screenshots of the Overview, Formats & Topics, and Calendar pages here once captured
-against a `make demo` run._
+Results routes return **404** for an unknown run (or one a visitor may not see) and **409**
+(RFC 7807 body) while a run is still processing. `POST /api/runs` returns **409** while
+another run is active. Going over a limit returns **413** or **429**.
 
 ## Documentation
 
@@ -81,13 +88,13 @@ against a `make demo` run._
 The system is built to run on a schedule, not just on demand.
 
 - **Schedules** — `POST /api/schedule {cron, period_days, adapter, enabled}` (or the panel
-  on the **Runs** page). `cron` is a standard 5-field expression; `@every 30s` interval
-  form is also accepted. Jobs are stored in the `schedules` table and (re)loaded into an
+  on the **Runs** page). `cron` is a standard 5-field expression (Sunday is 0 or 7, server
+  time); `@every 3600s` is also accepted. At most one run per 15 minutes and 20 schedules. Jobs are stored in the `schedules` table and (re)loaded into an
   `AsyncIOScheduler` on server start. Default suggestion: weekly (`0 6 * * 1`).
 - **Overlap guard** — a scheduled trigger is skipped (with a log line) if any run is
   already `pending`/`running`.
-- **Period diff** — after a run completes, if a previous completed run exists the pipeline
-  diffs the two: new/ended campaigns, emerging/fading keywords, topic & format engagement
+- **Period diff** — after a run completes, the pipeline compares it with the latest earlier
+  run that has the same period, data source and competitor filter: new/ended campaigns, emerging/fading keywords, topic & format engagement
   shifts, per-competitor profile changes. Stored as `insights.kind = period_diff` and
   surfaced as the **"What changed"** card + delta bars on the Overview page.
 - **Change report & notify** — a short "what changed, what to do" narrative

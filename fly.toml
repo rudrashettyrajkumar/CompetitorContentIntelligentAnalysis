@@ -5,6 +5,7 @@
 # First deploy:
 #   fly launch --no-deploy --copy-config --name <your-app-name> --region <region>
 #   fly volumes create cci_data --size 1 --region <region> --yes
+#   fly secrets set ADMIN_TOKEN="$(openssl rand -hex 32)"
 #   fly secrets set OPENROUTER_API_KEY=... NVIDIA_API_KEY=... GROQ_API_KEY=...
 #   fly deploy --remote-only
 # Later deploys: just `fly deploy --remote-only`
@@ -17,7 +18,8 @@ primary_region = "iad"                 # change: fly platform regions
 
 [env]
   LLM_FAKE_MODE = "false"
-  SEED_DEMO = "false"                   # don't seed the fake-LLM demo run in prod
+  SEED_DEMO = "true"                    # visitors only see demo data; skipped if the DB has other data
+  TRUSTED_PROXY_HOPS = "1"              # Fly's proxy sits in front of the app
   LOG_LEVEL = "INFO"
   DATABASE_URL = "sqlite:////data/app.db"   # 4 slashes = absolute path on the volume
   SCHEDULER_ENABLED = "true"           # in-process APScheduler; works here (machine stays up)

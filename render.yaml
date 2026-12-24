@@ -36,7 +36,11 @@ services:
       - key: LLM_FAKE_MODE
         value: "false"
       - key: SEED_DEMO
-        value: "true"                   # populate a fake-LLM demo run on first boot; no-op once the DB has data
+        value: "true"                   # what visitors see; skipped once the DB has other data
+      - key: ADMIN_TOKEN
+        generateValue: true            # sign-in token; read it in the Render dashboard
+      - key: TRUSTED_PROXY_HOPS
+        value: "1"                     # Render's proxy sits in front of the app
       - key: LOG_LEVEL
         value: INFO
       - key: SCHEDULER_ENABLED
