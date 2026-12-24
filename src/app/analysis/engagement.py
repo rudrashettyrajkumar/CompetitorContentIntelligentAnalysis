@@ -6,7 +6,7 @@ row is flagged ``metrics_complete = False``. ``engagement_rate = score / followe
 only when the competitor's follower count is known and positive — otherwise NULL, never a
 divide-by-zero.
 
-Scores/rates are written back onto ``post_intelligence`` (``AnalysisRepo.set_post_scores``).
+Scores/rates are written onto the run's ``run_posts`` rows (``AnalysisRepo.set_post_scores``).
 """
 
 from __future__ import annotations
@@ -96,7 +96,7 @@ def score_run(
         rate = engagement_rate(score, row.followers)
         scores[row.post_id] = PostScore(row.post_id, score, rate, complete)
 
-    repo.set_post_scores(scores)
+    repo.set_post_scores(run_id, scores)
     session.flush()
 
     result = ScoreRunResult(

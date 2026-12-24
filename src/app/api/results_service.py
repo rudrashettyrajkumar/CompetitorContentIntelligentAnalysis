@@ -192,11 +192,16 @@ class ResultsService:
     def calendar(self, run_id: int):
         return self._insight(run_id, "calendar") or {}
 
+    def _has_posts(self, run_id: int) -> bool:
+        """Runs made before ``run_posts`` could finish with no posts and a diff claiming
+        that everything had changed. Those stored diffs are wrong, so they are not served."""
+        return PostRepo(self.session).count_for_run(run_id) > 0
+
     def diff(self, run_id: int):
-        return self._insight(run_id, "period_diff")
+        return self._insight(run_id, "period_diff") if self._has_posts(run_id) else None
 
     def change_report(self, run_id: int):
-        return self._insight(run_id, "change_report")
+        return self._insight(run_id, "change_report") if self._has_posts(run_id) else None
 
     # -- summary KPI block -------------------------------------------- #
     def summary(self, run_id: int) -> dict:

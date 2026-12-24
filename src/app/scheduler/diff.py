@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.config.settings import AppConfig, get_app_config
 from app.core.logging import get_logger
-from app.db.repos import AnalysisRepo, CampaignRepo, RunRepo, StrategyProfileRepo
+from app.db.repos import AnalysisRepo, CampaignRepo, PostRepo, RunRepo, StrategyProfileRepo
 from app.schemas.loop import (
     FormatShift,
     KeywordDelta,
@@ -36,7 +36,7 @@ class _RunAgg:
     topic_n: dict[str, int]
     format_avg: dict[str, float]
     format_n: dict[str, int]
-    campaigns: set
+    campaigns: list  # Campaign rows
     profiles: dict[int, dict]  # competitor_id -> {name, cadence, best_format, dominant_mix}
 
 
@@ -76,7 +76,7 @@ def _aggregate(session: Session, run_id: int) -> _RunAgg:
         topic_n={t: len(s) for t, s in topic_scores.items()},
         format_avg={f: _mean(s) for f, s in format_scores.items()},
         format_n={f: len(s) for f, s in format_scores.items()},
-        campaigns={c.name for c in CampaignRepo(session).list_for_run(run_id)},
+        campaigns=CampaignRepo(session).list_for_run(run_id),
         profiles=profiles,
     )
 
@@ -86,6 +86,25 @@ def _competitor_name(session: Session, competitor_id: int) -> str:
 
     c = session.get(Competitor, competitor_id)
     return c.name if c else f"competitor {competitor_id}"
+
+
+def _same_campaign(a, b) -> bool:
+    """Whether two runs' campaigns are the same one.
+
+    The LLM words names differently from run to run, so a shared majority of posts counts
+    as a match even when the names differ.
+    """
+    if a.competitor_id != b.competitor_id:
+        return False
+    if a.name == b.name:
+        return True
+    posts_a, posts_b = set(a.post_ids or []), set(b.post_ids or [])
+    smaller = min(len(posts_a), len(posts_b))
+    return smaller > 0 and len(posts_a & posts_b) / smaller > 0.5
+
+
+def _unmatched_names(campaigns: list, others: list) -> list[str]:
+    return sorted({c.name for c in campaigns if not any(_same_campaign(c, o) for o in others)})
 
 
 def _keyword_deltas(
@@ -180,6 +199,7 @@ def compute_period_diff(
     cadence_delta = float(cfg.get("cadence_shift_per_week", 1.0))
     refresh_threshold = int(cfg.get("refresh_shift_threshold", 3))
 
+    posts = PostRepo(session)
     base = _aggregate(session, baseline_run_id)
     cur = _aggregate(session, current_run_id)
 
@@ -210,8 +230,8 @@ def compute_period_diff(
     ]
     profile_changes = _profile_changes(base.profiles, cur.profiles, cadence_delta=cadence_delta)
 
-    new_campaigns = sorted(cur.campaigns - base.campaigns)
-    ended_campaigns = sorted(base.campaigns - cur.campaigns)
+    new_campaigns = _unmatched_names(cur.campaigns, base.campaigns)
+    ended_campaigns = _unmatched_names(base.campaigns, cur.campaigns)
     delta_pct = (
         round((cur.post_count - base.post_count) / base.post_count * 100, 1)
         if base.post_count
@@ -221,7 +241,7 @@ def compute_period_diff(
     diff = PeriodDiff(
         baseline_run_id=baseline_run_id,
         current_run_id=current_run_id,
-        new_posts=cur.post_count,
+        new_posts=len(posts.ids_for_run(current_run_id) - posts.ids_for_run(baseline_run_id)),
         posts_delta_pct=delta_pct,
         new_campaigns=new_campaigns,
         ended_campaigns=ended_campaigns,
@@ -270,7 +290,10 @@ def diff_against_previous(
     run_id: int,
     app_config: AppConfig | None = None,
 ) -> DiffResult:
-    baseline = RunRepo(session).latest_completed(before_run_id=run_id)
+    runs = RunRepo(session)
+    run = runs.get(run_id)
+    collected_posts = PostRepo(session).count_for_run(run_id) > 0
+    baseline = runs.comparable_baseline(run) if run is not None and collected_posts else None
     if baseline is None:
         log.info("period_diff_skipped_no_baseline", run_id=run_id)
         return DiffResult(run_id=run_id, diff=None)

@@ -52,7 +52,7 @@ class Run(Base):
     stage: Mapped[str | None] = mapped_column(String(50))
     error: Mapped[str | None] = mapped_column(Text)
     stage_timings: Mapped[dict | None] = mapped_column(JSON, default=None)  # {stage: seconds}
-    trigger: Mapped[str] = mapped_column(String(20), default="manual")  # manual | scheduled
+    trigger: Mapped[str] = mapped_column(String(20), default="manual")  # manual | scheduled | demo
     competitor_ids: Mapped[list | None] = mapped_column(JSON, default=None)  # filter used, if any
 
 
@@ -74,6 +74,29 @@ class Post(Base):
     source_adapter: Mapped[str] = mapped_column(String(50))
 
 
+class RunPost(Base):
+    """A post as one run observed it.
+
+    ``posts`` holds each URL once (``Post.run_id`` is the run that first saw it), while
+    every later run that sees the same URL gets its own row here. Metrics are copied per
+    run because engagement grows between runs, and because a finished run's results must
+    not change when a later run scores the same post.
+    """
+
+    __tablename__ = "run_posts"
+    __table_args__ = (UniqueConstraint("run_id", "post_id", name="uq_run_posts_run_post"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    run_id: Mapped[int] = mapped_column(ForeignKey("runs.id"), index=True)
+    post_id: Mapped[int] = mapped_column(ForeignKey("posts.id"), index=True)
+    reactions: Mapped[int | None] = mapped_column(Integer)
+    comments: Mapped[int | None] = mapped_column(Integer)
+    reposts: Mapped[int | None] = mapped_column(Integer)
+    engagement_score: Mapped[float | None] = mapped_column(Float)
+    engagement_rate: Mapped[float | None] = mapped_column(Float)
+    metrics_complete: Mapped[bool | None] = mapped_column(default=None)
+
+
 class PostIntelligence(Base):
     __tablename__ = "post_intelligence"
     __table_args__ = (UniqueConstraint("post_id", name="uq_post_intelligence_post"),)
@@ -87,6 +110,7 @@ class PostIntelligence(Base):
     cta_text: Mapped[str | None] = mapped_column(String(500))
     hashtags: Mapped[list | None] = mapped_column(JSON)  # from RawPost.hashtags, not the LLM
     keywords: Mapped[list | None] = mapped_column(JSON)
+    # Latest scoring only; per-run scores live on RunPost.
     engagement_score: Mapped[float | None] = mapped_column(Float)
     engagement_rate: Mapped[float | None] = mapped_column(Float)
     metrics_complete: Mapped[bool | None] = mapped_column(default=None)
