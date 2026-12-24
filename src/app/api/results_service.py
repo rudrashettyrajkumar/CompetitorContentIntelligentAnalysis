@@ -71,10 +71,14 @@ class ResultsService:
         self.session = session
 
     # -- guards --------------------------------------------------------- #
-    def require_completed_run(self, run_id: int):
+    def require_run(self, run_id: int):
         run = RunRepo(self.session).get(run_id)
         if run is None:
             raise RunNotFound(str(run_id))
+        return run
+
+    def require_completed_run(self, run_id: int):
+        run = self.require_run(run_id)
         if run.status != "completed":
             raise RunNotReady(run.status)
         return run

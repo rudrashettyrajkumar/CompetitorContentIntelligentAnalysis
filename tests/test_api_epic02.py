@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 
 from app.api.main import create_app
+from conftest import ADMIN_HEADERS
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SAMPLE = PROJECT_ROOT / "data" / "input" / "sample_competitors.xlsx"
@@ -21,7 +22,9 @@ async def client(tmp_path, monkeypatch):
     app = create_app()
     async with httpx.ASGITransport(app=app) as transport:
         async with app.router.lifespan_context(app):
-            async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
+            async with httpx.AsyncClient(
+                transport=transport, base_url="http://test", headers=ADMIN_HEADERS
+            ) as c:
                 yield c
     get_settings.cache_clear()
     get_app_config.cache_clear()

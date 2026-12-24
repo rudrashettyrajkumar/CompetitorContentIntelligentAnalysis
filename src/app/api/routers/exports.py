@@ -3,32 +3,24 @@
 from __future__ import annotations
 
 import io
-from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter
 from fastapi.responses import JSONResponse, StreamingResponse
-from sqlalchemy.orm import Session
 
-from app.api.deps import get_session
-from app.api.results_service import ResultsService
+from app.api.routers.results import ResultsDep
 
 router = APIRouter(prefix="/api/exports", tags=["exports"])
-SessionDep = Annotated[Session, Depends(get_session)]
 
 _XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
 @router.get("/{run_id}.json")
-def export_json(run_id: int, session: SessionDep):
-    svc = ResultsService(session)
-    svc.require_completed_run(run_id)
+def export_json(run_id: int, svc: ResultsDep):
     return JSONResponse(svc.bundle(run_id))
 
 
 @router.get("/{run_id}.xlsx")
-def export_xlsx(run_id: int, session: SessionDep):
-    svc = ResultsService(session)
-    svc.require_completed_run(run_id)
+def export_xlsx(run_id: int, svc: ResultsDep):
     bundle = svc.bundle(run_id)
     workbook = _build_workbook(run_id, bundle)
     buf = io.BytesIO()

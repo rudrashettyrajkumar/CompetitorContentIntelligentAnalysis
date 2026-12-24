@@ -11,6 +11,10 @@ for tests / tight cadences).
 
 from __future__ import annotations
 
+import re
+from datetime import UTC, datetime, timedelta
+from itertools import pairwise
+
 import anyio
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
@@ -19,14 +23,43 @@ from apscheduler.triggers.interval import IntervalTrigger
 from app.core.logging import get_logger
 from app.datasources.base import get_datasource
 from app.db.models import Schedule
-from app.db.repos import CompetitorRepo, RunRepo, ScheduleRepo
+from app.db.repos import CompetitorRepo, ScheduleRepo
 from app.pipeline import run_pipeline
+from app.run_control import RunInProgress, create_exclusive_run
 
 log = get_logger(__name__)
 
 
+_FIRES_CHECKED = 100
+
+
 class InvalidCronError(ValueError):
     pass
+
+
+_WEEKDAYS = ("sun", "mon", "tue", "wed", "thu", "fri", "sat")
+_WEEKDAY_ITEM = re.compile(r"(?:(\*)|([0-7])(?:-([0-7]))?)(?:/([1-9]\d*))?")
+
+
+def _name_weekdays(cron: str) -> str:
+    """Spell out numeric weekdays. Cron counts from Sunday=0 but APScheduler from Monday=0,
+    so passing "1" through would run a Monday schedule on Tuesday."""
+    fields = cron.split()
+    if len(fields) != 5 or fields[4] == "*":
+        return cron
+    days: set[int] = set()
+    for item in fields[4].split(","):
+        match = _WEEKDAY_ITEM.fullmatch(item)
+        if match is None:  # already names, or invalid: APScheduler decides
+            return cron
+        star, first, last, step = match.groups()
+        start = 0 if star else int(first)
+        # As in cron, "2/3" means "from 2 to the end of the week, every 3".
+        end = 6 if star or (step and not last) else int(last or first)
+        if end < start:
+            raise InvalidCronError(f"weekday range {item!r} runs backwards")
+        days.update(day % 7 for day in range(start, end + 1, int(step or 1)))
+    return " ".join([*fields[:4], ",".join(_WEEKDAYS[day] for day in sorted(days))])
 
 
 def make_trigger(cron: str):
@@ -41,13 +74,37 @@ def make_trigger(cron: str):
             raise InvalidCronError("interval must be positive")
         return IntervalTrigger(seconds=seconds)
     try:
-        return CronTrigger.from_crontab(cron)
+        return CronTrigger.from_crontab(_name_weekdays(cron))
     except ValueError as exc:
         raise InvalidCronError(f"invalid cron expression {cron!r}: {exc}") from exc
 
 
-def validate_cron(cron: str) -> None:
-    make_trigger(cron)
+def validate_cron(cron: str, *, min_interval_seconds: float = 0) -> None:
+    """Raise ``InvalidCronError`` if ``cron`` is malformed, never fires, or fires too often."""
+    trigger = make_trigger(cron)
+    if min_interval_seconds <= 0:
+        return
+    if isinstance(trigger, IntervalTrigger):
+        shortest = trigger.interval.total_seconds()
+    else:
+        # Uneven expressions ("0,1 6 * * *") hide a short gap, so look at several fires.
+        now = datetime.now(UTC)
+        fires = []
+        previous = None
+        for _ in range(_FIRES_CHECKED):
+            fire = trigger.get_next_fire_time(previous, previous or now)
+            if fire is None:
+                break
+            fires.append(fire)
+            previous = fire + timedelta(microseconds=1)
+        if not fires:
+            raise InvalidCronError(f"{cron!r} never fires")
+        gaps = [(b - a).total_seconds() for a, b in pairwise(fires)]
+        shortest = min(gaps, default=float("inf"))
+    if shortest < min_interval_seconds:
+        raise InvalidCronError(
+            f"{cron!r} fires more often than every {min_interval_seconds / 60:.0f} minutes"
+        )
 
 
 class SchedulerService:
@@ -116,23 +173,26 @@ class SchedulerService:
             sched = ScheduleRepo(session).get(schedule_id)
             if sched is None or not sched.enabled:
                 return None
-            in_progress = RunRepo(session).any_in_progress()
-            if in_progress is not None:
-                log.info(
-                    "scheduled_run_skipped_overlap",
-                    schedule_id=schedule_id,
-                    active_run=in_progress.id,
-                )
-                return None
             competitors = CompetitorRepo(session).list_all(status="active")
             if not competitors:
                 log.info("scheduled_run_skipped_no_competitors", schedule_id=schedule_id)
                 return None
             # surfaces a bad adapter config early
             get_datasource(sched.adapter)
-            run = RunRepo(session).create(
-                period_days=sched.period_days, adapter=sched.adapter, trigger="scheduled"
-            )
+            try:
+                run = create_exclusive_run(
+                    session,
+                    period_days=sched.period_days,
+                    adapter=sched.adapter,
+                    trigger="scheduled",
+                )
+            except RunInProgress as exc:
+                log.info(
+                    "scheduled_run_skipped_overlap",
+                    schedule_id=schedule_id,
+                    active_run=exc.run_id,
+                )
+                return None
             ScheduleRepo(session).set_last_run(schedule_id, run.id)
             session.commit()
             log.info("scheduled_run_created", schedule_id=schedule_id, run_id=run.id)

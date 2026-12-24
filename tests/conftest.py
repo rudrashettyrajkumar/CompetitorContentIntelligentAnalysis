@@ -2,12 +2,26 @@ from pathlib import Path
 
 import pytest
 
-from app.config.settings import PROMPTS_DIR, ModelsConfig, Settings
+from app.config.settings import PROMPTS_DIR, ModelsConfig, Settings, get_settings
 from app.core.model_router import FakeLLM, ModelRouter
 from app.core.prompt_registry import PromptRegistry
 from app.db.engine import build_engine, build_session_factory, init_db
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+ADMIN_TOKEN = "test-admin-token-0123456789"
+ADMIN_HEADERS = {"Authorization": f"Bearer {ADMIN_TOKEN}"}
+
+
+@pytest.fixture(autouse=True)
+def _known_settings(monkeypatch):
+    """Tests must not depend on the developer's environment, or trip the rate limits."""
+    monkeypatch.setenv("ADMIN_TOKEN", ADMIN_TOKEN)
+    monkeypatch.setenv("RATE_LIMIT_READS", "100000")
+    monkeypatch.setenv("RATE_LIMIT_WRITES", "100000")
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
 
 
 @pytest.fixture

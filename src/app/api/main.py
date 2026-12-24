@@ -9,9 +9,11 @@ from fastapi.staticfiles import StaticFiles
 
 from app import __version__
 from app.api.errors import install_error_handlers
+from app.api.limits import ApiLimits
 from app.config.settings import PROJECT_ROOT, get_settings
 from app.core.logging import configure_logging, get_logger
 from app.db.engine import build_engine, build_session_factory, init_db
+from app.db.repos import RunRepo
 
 log = get_logger(__name__)
 
@@ -26,6 +28,10 @@ async def lifespan(app: FastAPI):
     init_db(engine)
     app.state.engine = engine
     app.state.session_factory = build_session_factory(engine)
+    with app.state.session_factory.begin() as session:
+        interrupted = RunRepo(session).fail_interrupted()  # else they block new runs forever
+    if interrupted:
+        log.warning("interrupted_runs_failed", count=interrupted)
     app.state.scheduler = None
     if getattr(settings, "scheduler_enabled", True):
         try:
@@ -36,7 +42,13 @@ async def lifespan(app: FastAPI):
             app.state.scheduler = svc
         except Exception as exc:  # noqa: BLE001 — a scheduler failure must not block the API
             log.warning("scheduler_start_failed", error=str(exc))
-    log.info("app_started", database=settings.database_url, fake_llm=settings.llm_fake_mode)
+    # Never the URL itself: it can carry a password.
+    log.info(
+        "app_started",
+        database=engine.dialect.name,
+        fake_llm=settings.llm_fake_mode,
+        sign_in_available=settings.admin_token is not None,
+    )
     try:
         yield
     finally:
@@ -53,9 +65,10 @@ def create_app() -> FastAPI:
     def health() -> dict:
         return {"status": "ok", "version": __version__}
 
+    from app.api import auth
     from app.api.routers import competitors, exports, results, runs
 
-    for module in (competitors, runs, results, exports):
+    for module in (auth, competitors, runs, results, exports):
         app.include_router(module.router)
 
     try:  # EPIC-08 adds the schedule router; tolerate its absence
@@ -65,6 +78,7 @@ def create_app() -> FastAPI:
     except ImportError:  # pragma: no cover
         pass
 
+    app.add_middleware(ApiLimits)
     install_error_handlers(app)
     _mount_frontend(app)
     return app

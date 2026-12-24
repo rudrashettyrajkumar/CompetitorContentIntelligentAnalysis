@@ -9,12 +9,14 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request,
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app.api.auth import IsAdmin, can_view_run, require_admin
 from app.api.deps import get_session
 from app.config.settings import get_app_config, get_settings
 from app.core.logging import get_logger
 from app.datasources.base import get_datasource, resolve_period_days
 from app.db.repos import CompetitorRepo, RunRepo
 from app.pipeline import run_pipeline
+from app.run_control import RunInProgress, create_exclusive_run
 
 log = get_logger(__name__)
 router = APIRouter(prefix="/api/runs", tags=["runs"])
@@ -25,8 +27,8 @@ _PIPELINE_STAGES = ["collect", "classify", "analyze", "map", "strategy", "loop"]
 
 class RunCreate(BaseModel):
     period_days: int | None = Field(default=None, description="7 | 10 | 30 | 60 | 90")
-    adapter: str | None = None
-    competitor_ids: list[int] | None = None
+    adapter: str | None = Field(default=None, max_length=50)
+    competitor_ids: list[int] | None = Field(default=None, max_length=500)
 
 
 class RunOut(BaseModel):
@@ -63,7 +65,7 @@ async def _run_in_thread(session_factory, run_id: int) -> None:
     await anyio.to_thread.run_sync(run_pipeline, session_factory, run_id)
 
 
-@router.post("", response_model=RunOut, status_code=202)
+@router.post("", response_model=RunOut, status_code=202, dependencies=[Depends(require_admin)])
 def create_run(
     body: RunCreate, request: Request, session: SessionDep, background: BackgroundTasks
 ) -> RunOut:
@@ -91,13 +93,16 @@ def create_run(
     if not competitors:
         raise HTTPException(status_code=400, detail="No competitors to analyse")
 
-    run = RunRepo(session).create(
-        period_days=period_days,
-        adapter=adapter_name,
-        trigger="manual",
-        competitor_ids=body.competitor_ids or None,
-    )
-    session.commit()
+    try:
+        run = create_exclusive_run(
+            session,
+            period_days=period_days,
+            adapter=adapter_name,
+            trigger="manual",
+            competitor_ids=body.competitor_ids or None,
+        )
+    except RunInProgress as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     background.add_task(_run_in_thread, request.app.state.session_factory, run.id)
     log.info("run_started", run_id=run.id, adapter=adapter_name, period_days=period_days)
@@ -105,14 +110,14 @@ def create_run(
 
 
 @router.get("", response_model=list[RunOut])
-def list_runs(session: SessionDep) -> list[RunOut]:
-    return [_out(r) for r in RunRepo(session).list_all()]
+def list_runs(session: SessionDep, is_admin: IsAdmin) -> list[RunOut]:
+    return [_out(r) for r in RunRepo(session).list_all() if can_view_run(r, is_admin)]
 
 
 @router.get("/{run_id}", response_model=RunOut)
-def get_run(run_id: int, session: SessionDep, response: Response) -> RunOut:
+def get_run(run_id: int, session: SessionDep, is_admin: IsAdmin, response: Response) -> RunOut:
     run = RunRepo(session).get(run_id)
-    if run is None:
+    if run is None or not can_view_run(run, is_admin):
         raise HTTPException(status_code=404, detail=f"No run {run_id}")
     if run.status in ("pending", "running"):
         response.headers["Retry-After"] = "2"

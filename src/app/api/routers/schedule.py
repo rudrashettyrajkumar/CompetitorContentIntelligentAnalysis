@@ -8,20 +8,28 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app.api.auth import require_admin
 from app.api.deps import get_session
 from app.config.settings import get_app_config
 from app.core.logging import get_logger
+from app.datasources.base import get_datasource, validate_period_days
 from app.db.repos import ScheduleRepo
-from app.scheduler.service import InvalidCronError, validate_cron
+from app.scheduler.service import validate_cron
 
 log = get_logger(__name__)
-router = APIRouter(prefix="/api/schedule", tags=["schedule"])
+router = APIRouter(prefix="/api/schedule", tags=["schedule"], dependencies=[Depends(require_admin)])
 SessionDep = Annotated[Session, Depends(get_session)]
+
+
+# Each run costs LLM quota, so the API refuses schedules that would run back to back.
+MIN_INTERVAL_SECONDS = 15 * 60
+MAX_SCHEDULES = 20
 
 
 class ScheduleCreate(BaseModel):
     cron: str = Field(
-        default_factory=lambda: get_app_config().loop.get("default_cron", "0 6 * * 1")
+        default_factory=lambda: get_app_config().loop.get("default_cron", "0 6 * * 1"),
+        max_length=120,
     )
     period_days: int = 30
     adapter: str = "mock"
@@ -59,14 +67,18 @@ def _out(row, request: Request) -> ScheduleOut:
 @router.post("", response_model=ScheduleOut, status_code=201)
 def create_schedule(body: ScheduleCreate, request: Request, session: SessionDep) -> ScheduleOut:
     try:
-        validate_cron(body.cron)
-    except InvalidCronError as exc:
+        validate_cron(body.cron, min_interval_seconds=MIN_INTERVAL_SECONDS)
+        validate_period_days(body.period_days)
+        adapter = get_datasource(body.adapter).name
+    except (ValueError, RuntimeError) as exc:  # InvalidCronError is a ValueError
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if len(ScheduleRepo(session).list_all()) >= MAX_SCHEDULES:
+        raise HTTPException(status_code=409, detail=f"At most {MAX_SCHEDULES} schedules")
 
     row = ScheduleRepo(session).create(
         cron=body.cron,
         period_days=body.period_days,
-        adapter=body.adapter,
+        adapter=adapter,
         enabled=body.enabled,
     )
     session.commit()
