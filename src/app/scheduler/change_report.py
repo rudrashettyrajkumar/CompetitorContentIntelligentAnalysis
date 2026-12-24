@@ -21,7 +21,7 @@ def generate_change_report(
             headline="No material changes",
             narrative=(
                 f"No material changes since run {diff.baseline_run_id}. "
-                f"{diff.new_posts} new post(s) this period."
+                f"New posts this period: {diff.new_posts}."
             ),
         )
 

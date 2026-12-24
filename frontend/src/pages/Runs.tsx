@@ -30,6 +30,13 @@ export default function Runs() {
     return () => clearInterval(id);
   }, [active, runsQ]);
 
+  // Keep the sidebar's run list in step as runs start, move on and finish.
+  const progress = (runsQ.data ?? []).map((r) => `${r.id}:${r.status}:${r.stage}`).join();
+  useEffect(() => {
+    if (progress) reloadRuns();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [progress]);
+
   async function upload() {
     const f = fileRef.current?.files?.[0];
     if (!f) {
@@ -83,7 +90,7 @@ export default function Runs() {
         </p>
       )}
       {signedIn && <div className="grid gap-4 stagger lg:grid-cols-2">
-        <Card title="1 · Upload competitors" icon={<StepDot n={1} />} hover>
+        <Card title="Upload competitors" icon={<StepDot n={1} />} hover>
           <p className="-mt-1 mb-3 text-xs text-muted">Excel (.xlsx) with the competitor list.</p>
           <input
             ref={fileRef}
@@ -99,7 +106,7 @@ export default function Runs() {
           </div>
         </Card>
 
-        <Card title="2 · Start a run" icon={<StepDot n={2} />} hover>
+        <Card title="Start a run" icon={<StepDot n={2} />} hover>
           <div className="flex flex-wrap items-end gap-3">
             <label className="text-xs text-muted">
               Period (days)

@@ -77,8 +77,15 @@ def _largest_remainder(n: int, weights: dict[str, float]) -> list[str]:
 _ACRONYMS = {"ai": "AI", "cx": "CX", "roi": "ROI", "seo": "SEO", "b2b": "B2B"}
 
 
+def _human(topic: str) -> str:
+    """A taxonomy value as it reads inside a sentence."""
+    if topic == "industry_4_0":
+        return "Industry 4.0"
+    return " ".join(_ACRONYMS.get(w, w) for w in topic.replace("_", " ").split())
+
+
 def _titleize(topic: str) -> str:
-    return " ".join(_ACRONYMS.get(w, w.capitalize()) for w in topic.replace("_", " ").split())
+    return " ".join(w[:1].upper() + w[1:] for w in _human(topic).split())
 
 
 def _short_name(text: str, limit: int = 48) -> str:
@@ -109,7 +116,7 @@ class FakeStrategyAgent:
             seeds.append(
                 (
                     t.topic,
-                    f"Competitors are converging on {t.topic.replace('_', ' ')} "
+                    f"Competitors are converging on {_human(t.topic)} "
                     f"({t.competitors_covering}/{max(inputs.n_competitors, 1)} cover it); "
                     f"we win by out-specific-ing them with operator proof.",
                 )
@@ -119,14 +126,17 @@ class FakeStrategyAgent:
                 (
                     w.topic,
                     f"White space: only {w.competitors_covering} competitor(s) cover "
-                    f"{w.topic.replace('_', ' ')} ({w.reason}) — first credible voice takes it.",
+                    f"{_human(w.topic)} — first credible voice takes it."
+                    if w.reason == "low_coverage"
+                    else f"White space: {_human(w.topic)} earns strong engagement but is posted "
+                    f"rarely — first credible voice takes it.",
                 )
             )
         for o in cross.opportunity_topics:
             seeds.append(
                 (
                     o.topic,
-                    f"{o.topic.replace('_', ' ')} runs "
+                    f"{_human(o.topic)} runs "
                     f"{o.engagement_vs_median:+.0f} above median engagement at low coverage.",
                 )
             )
@@ -218,7 +228,7 @@ class FakeStrategyAgent:
         opps: list[ContentOpportunity] = []
         for i in range(target):
             topic = pool[i % len(pool)]
-            human = topic.replace("_", " ")
+            human = _human(topic)
             diff = (
                 inputs.company.differentiators[i % max(len(inputs.company.differentiators), 1)]
                 if inputs.company.differentiators
@@ -294,7 +304,7 @@ class FakeStrategyAgent:
     def regenerate_field(
         self, inputs: StrategyInputs, opp: ContentOpportunity, field: str, reason: str
     ) -> str:
-        human = opp.topic.replace("_", " ")
+        human = _human(opp.topic)
         return {
             "hook": (
                 f"An unglamorous field note on {human}: three calls we got wrong before it worked"

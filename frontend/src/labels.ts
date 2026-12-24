@@ -5,6 +5,7 @@ const SPECIAL: Record<string, string> = {
   low_freq_high_perf: "Rare, strong engagement",
   high_freq_low_perf: "Frequent, weak engagement",
   low_freq_low_perf: "Rare, weak engagement",
+  industry_4_0: "Industry 4.0",
   mock: "Sample data",
   import: "Imported files",
   apify: "Apify (live)",
