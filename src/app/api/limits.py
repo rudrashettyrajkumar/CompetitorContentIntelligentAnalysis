@@ -21,11 +21,17 @@ _JSON_BODY_LIMIT = 64 * 1024  # also the allowance for multipart framing around 
 _WINDOW_SECONDS = 60
 
 
-def client_address(scope: Scope, trusted_hops: int) -> str:
-    """The caller's address: the X-Forwarded-For entry our own outermost proxy added.
+def client_address(scope: Scope, trusted_hops: int, header: str = "") -> str:
+    """The caller's address: from ``header`` if the host sets one, otherwise the
+    X-Forwarded-For entry our own outermost proxy added.
 
     Entries further left were supplied by the client and can be anything.
     """
+    if header:
+        name = header.lower().encode("latin-1")
+        value = next((v for k, v in scope["headers"] if k == name), b"").decode("latin-1").strip()
+        if value:
+            return value
     if trusted_hops > 0:
         values = [v.decode("latin-1") for k, v in scope["headers"] if k == b"x-forwarded-for"]
         chain = [part.strip() for part in ",".join(values).split(",") if part.strip()]
@@ -53,7 +59,7 @@ class ApiLimits:
         if window != self._window:  # also bounds memory: one minute of addresses at most
             self._window = window
             self._hits.clear()
-        key = (kind, client_address(scope, settings.trusted_proxy_hops))
+        key = (kind, client_address(scope, settings.trusted_proxy_hops, settings.client_ip_header))
         self._hits[key] += 1
         return self._hits[key] > limit
 

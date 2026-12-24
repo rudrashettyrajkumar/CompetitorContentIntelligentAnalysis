@@ -53,6 +53,9 @@ class Settings(BaseSettings):
     rate_limit_logins: int = Field(default=10, ge=1)
     # Reverse proxies in front of the app. 0 ignores X-Forwarded-For, which clients can fake.
     trusted_proxy_hops: int = Field(default=0, ge=0)
+    # A header the hosting proxy always sets itself (Render: CF-Connecting-IP). Wins over the
+    # hop count. Leave empty when clients can reach the app directly, because they could fake it.
+    client_ip_header: str = ""
     max_upload_bytes: int = Field(default=5 * 1024 * 1024, ge=1024)
 
     @field_validator("admin_token")

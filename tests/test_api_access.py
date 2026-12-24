@@ -235,3 +235,13 @@ def test_forwarded_address_is_ignored_unless_a_proxy_is_trusted():
     assert client_address(scope, 0) == "5.5.5.5"
     assert client_address(scope, 1) == "7.7.7.7"
     assert client_address(scope, 2) == "6.6.6.6"
+
+
+def test_the_hosts_own_client_address_header_wins():
+    scope = {
+        "headers": [(b"x-forwarded-for", b"6.6.6.6"), (b"cf-connecting-ip", b"8.8.8.8")],
+        "client": ("5.5.5.5", 1),
+    }
+    assert client_address(scope, 0, "CF-Connecting-IP") == "8.8.8.8"
+    assert client_address(scope, 0, "X-Absent") == "5.5.5.5"
+    assert client_address(scope, 1) == "6.6.6.6"  # not trusted unless configured
