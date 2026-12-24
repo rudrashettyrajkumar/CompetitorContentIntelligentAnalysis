@@ -3,6 +3,8 @@ import { api } from "../api";
 import { Card, ErrorBox } from "../components/ui";
 import { IconRuns } from "../components/icons";
 import { useQuery } from "../hooks";
+import { useAuth } from "../auth";
+import { label } from "../labels";
 import { useRun } from "../runContext";
 import { Page } from "./_shell";
 import type { Run, Schedule } from "../types";
@@ -12,8 +14,9 @@ const ADAPTERS = ["mock", "import", "apify"];
 
 export default function Runs() {
   const { reloadRuns, setRunId } = useRun();
-  const runsQ = useQuery(() => api.runs(), []);
-  const compsQ = useQuery(() => api.competitors(), []);
+  const { signedIn, signInAvailable } = useAuth();
+  const runsQ = useQuery(() => api.runs(), [signedIn]);
+  const compsQ = useQuery(() => api.competitors(), [signedIn]);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [period, setPeriod] = useState(30);
@@ -29,8 +32,12 @@ export default function Runs() {
 
   async function upload() {
     const f = fileRef.current?.files?.[0];
-    if (!f) return;
+    if (!f) {
+      setErr("Choose an .xlsx file first.");
+      return;
+    }
     setErr(null);
+    setMsg(null);
     try {
       const r = await api.uploadCompetitors(f);
       setMsg(`Uploaded: ${r.accepted} accepted, ${r.rejected.length} rejected.`);
@@ -42,6 +49,7 @@ export default function Runs() {
 
   async function start() {
     setErr(null);
+    setMsg(null);
     try {
       const run = await api.startRun({ period_days: period, adapter });
       setMsg(`Run #${run.id} started.`);
@@ -66,7 +74,15 @@ export default function Runs() {
         </div>
       )}
 
-      <div className="grid gap-4 stagger lg:grid-cols-2">
+      {!signedIn && (
+        <p className="card text-sm text-muted">
+          You are viewing sample data.{" "}
+          {signInAvailable
+            ? "Sign in to upload competitors, start runs and manage schedules."
+            : "Uploads, runs and schedules are switched off on this server."}
+        </p>
+      )}
+      {signedIn && <div className="grid gap-4 stagger lg:grid-cols-2">
         <Card title="1 · Upload competitors" icon={<StepDot n={1} />} hover>
           <p className="-mt-1 mb-3 text-xs text-muted">Excel (.xlsx) with the competitor list.</p>
           <input
@@ -96,25 +112,25 @@ export default function Runs() {
               </select>
             </label>
             <label className="text-xs text-muted">
-              Adapter
+              Data source
               <select className="field mt-1" value={adapter} onChange={(e) => setAdapter(e.target.value)}>
                 {ADAPTERS.map((a) => (
                   <option key={a} value={a}>
-                    {a}
+                    {label(a)}
                   </option>
                 ))}
               </select>
             </label>
             <button
               className="btn-primary"
-              disabled={(compsQ.data ?? []).length === 0}
+              disabled={active || (compsQ.data ?? []).length === 0}
               onClick={start}
             >
               <IconRuns size={15} /> Start run
             </button>
           </div>
         </Card>
-      </div>
+      </div>}
 
       <Card title="Run history" className="mt-4">
         <div className="space-y-2">
@@ -125,7 +141,7 @@ export default function Runs() {
         </div>
       </Card>
 
-      <SchedulePanel />
+      {signedIn && <SchedulePanel />}
     </Page>
   );
 }
@@ -159,15 +175,15 @@ function RunRow({ run, onOpen }: { run: Run; onOpen: () => void }) {
           {run.status === "running" && (
             <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current" />
           )}
-          {run.status}
-          {run.stage ? ` · ${run.stage}` : ""}
+          {label(run.status)}
+          {run.stage && run.status !== "completed" ? ` · ${label(run.stage)}` : ""}
         </span>
       </div>
       <div className="mt-2 flex gap-1">
         {stages.map((s, i) => (
           <div
             key={s}
-            title={`${s}${run.stage_timings[s] ? ` ${run.stage_timings[s]}s` : ""}`}
+            title={`${label(s)}${run.stage_timings[s] ? ` ${run.stage_timings[s]}s` : ""}`}
             className="h-1.5 flex-1 overflow-hidden rounded-full bg-ink/10"
           >
             <div
@@ -184,7 +200,7 @@ function RunRow({ run, onOpen }: { run: Run; onOpen: () => void }) {
         ))}
       </div>
       <div className="mt-1.5 text-[11px] text-muted">
-        {run.adapter} · {run.period_days}d · {run.trigger}
+        {label(run.adapter)} · {run.period_days} days · {label(run.trigger)}
         {run.error ? ` · ${run.error.split("\n")[0]}` : ""}
       </div>
     </div>
@@ -193,20 +209,23 @@ function RunRow({ run, onOpen }: { run: Run; onOpen: () => void }) {
 
 function SchedulePanel() {
   const [schedules, setSchedules] = useState<Schedule[] | null>(null);
-  const [supported, setSupported] = useState(true);
+  const [err, setErr] = useState<string | null>(null);
   const [cron, setCron] = useState("0 6 * * 1");
   const [period, setPeriod] = useState(30);
+  const [adapter, setAdapter] = useState("mock");
 
-  const load = () =>
-    api
-      .schedules()
-      .then(setSchedules)
-      .catch(() => setSupported(false));
+  async function refreshAfter(action?: () => Promise<unknown>) {
+    setErr(null);
+    try {
+      await action?.();
+      setSchedules(await api.schedules());
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  }
   useEffect(() => {
-    load();
+    void refreshAfter();
   }, []);
-
-  if (!supported) return null;
 
   return (
     <Card title="Schedules · recurring intelligence loop" className="mt-4">
@@ -216,7 +235,17 @@ function SchedulePanel() {
           <input className="field mt-1 tnum" value={cron} onChange={(e) => setCron(e.target.value)} />
         </label>
         <label className="text-xs text-muted">
-          Period
+          Data source
+          <select className="field mt-1" value={adapter} onChange={(e) => setAdapter(e.target.value)}>
+            {ADAPTERS.map((a) => (
+              <option key={a} value={a}>
+                {label(a)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="text-xs text-muted">
+          Period (days)
           <select className="field mt-1" value={period} onChange={(e) => setPeriod(Number(e.target.value))}>
             {PERIODS.map((p) => (
               <option key={p}>{p}</option>
@@ -226,14 +255,22 @@ function SchedulePanel() {
         <button
           className="btn-primary"
           onClick={() =>
-            api
-              .createSchedule({ cron, period_days: period, adapter: "mock", enabled: true })
-              .then(load)
+            refreshAfter(() =>
+              api.createSchedule({ cron, period_days: period, adapter, enabled: true }),
+            )
           }
         >
-          Add weekly schedule
+          Add schedule
         </button>
       </div>
+      <p className="mt-2 text-xs text-muted">
+        Minute, hour, day of month, month, day of week. The default is Mondays at 06:00 server time.
+      </p>
+      {err && (
+        <p className="mt-2 text-sm text-bad" role="alert">
+          {err}
+        </p>
+      )}
       <ul className="mt-3 space-y-1.5 text-sm">
         {(schedules ?? []).map((s) => (
           <li
@@ -241,18 +278,18 @@ function SchedulePanel() {
             className="flex items-center justify-between rounded-xl bg-ink/[0.03] px-3 py-2 ring-1 ring-inset ring-line"
           >
             <span className="text-ink/80">
-              <code className="tnum rounded bg-ink/8 px-1.5 py-0.5 text-xs">{s.cron}</code> · {s.period_days}d ·{" "}
-              {s.adapter} ·{" "}
+              <code className="tnum rounded bg-ink/8 px-1.5 py-0.5 text-xs">{s.cron}</code> · {s.period_days} days ·{" "}
+              {label(s.adapter)} ·{" "}
               <span className={s.enabled ? "text-ok" : "text-muted"}>
-                {s.enabled ? "enabled" : "disabled"}
+                {s.enabled ? "Enabled" : "Disabled"}
               </span>
               {s.next_run_at ? ` · next ${s.next_run_at.slice(0, 16).replace("T", " ")}` : ""}
             </span>
             <button
               className="text-xs font-medium text-bad hover:underline"
-              onClick={() => api.deleteSchedule(s.id).then(load)}
+              onClick={() => refreshAfter(() => api.deleteSchedule(s.id))}
             >
-              delete
+              Delete
             </button>
           </li>
         ))}

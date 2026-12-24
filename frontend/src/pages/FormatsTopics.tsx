@@ -16,6 +16,7 @@ import { Card, Pill, Table, num } from "../components/ui";
 import { ChartGradients, GlassTooltip, axisProps, gridProps } from "../components/charts";
 import { IconArrowUpRight, IconFormats, IconOpportunities } from "../components/icons";
 import { useQuery } from "../hooks";
+import { label } from "../labels";
 import { useRun } from "../runContext";
 import { Page, RunGate } from "./_shell";
 import type { PerfRow } from "../types";
@@ -33,8 +34,8 @@ export default function FormatsTopics() {
   const topics = useQuery(() => api.topics(runId!), [runId]);
   const keywords = useQuery(() => api.keywords(runId!), [runId]);
 
-  const perfCols = (label: string, key: "format" | "topic") => [
-    { key: "name", header: label, render: (r: PerfRow) => <span className="font-medium text-ink">{r[key]}</span> },
+  const perfCols = (header: string, key: "format" | "topic") => [
+    { key: "name", header, render: (r: PerfRow) => <span className="font-medium text-ink">{label(r[key])}</span> },
     { key: "posts", header: "Posts", render: (r: PerfRow) => <span className="tnum">{r.posts}</span> },
     { key: "avg", header: "Avg engagement", render: (r: PerfRow) => <span className="tnum">{num(r.avg_engagement)}</span> },
     {
@@ -77,10 +78,10 @@ export default function FormatsTopics() {
               <BarChart data={formats.data ?? []} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
                 <ChartGradients />
                 <CartesianGrid {...gridProps} />
-                <XAxis dataKey="format" {...axisProps} interval={0} angle={-25} textAnchor="end" height={70} />
+                <XAxis dataKey="format" tickFormatter={label} {...axisProps} interval={0} angle={-25} textAnchor="end" height={70} />
                 <YAxis {...axisProps} />
                 <Tooltip cursor={{ fill: "rgb(129 140 248 / 0.08)" }} content={<GlassTooltip fmt={(v) => num(Number(v))} />} />
-                <Bar dataKey="avg_engagement" fill="url(#grad-bar)" radius={[6, 6, 0, 0]} maxBarSize={44} />
+                <Bar dataKey="avg_engagement" name="Avg engagement" fill="url(#grad-bar)" radius={[6, 6, 0, 0]} maxBarSize={44} />
               </BarChart>
             </ResponsiveContainer>
             <div className="mt-3">
@@ -98,10 +99,10 @@ export default function FormatsTopics() {
                   </linearGradient>
                 </defs>
                 <CartesianGrid {...gridProps} />
-                <XAxis dataKey="topic" {...axisProps} interval={0} angle={-25} textAnchor="end" height={70} />
+                <XAxis dataKey="topic" tickFormatter={label} {...axisProps} interval={0} angle={-25} textAnchor="end" height={70} />
                 <YAxis {...axisProps} />
                 <Tooltip cursor={{ fill: "rgb(34 211 238 / 0.08)" }} content={<GlassTooltip fmt={(v) => num(Number(v))} />} />
-                <Bar dataKey="avg_engagement" fill="url(#grad-topic)" radius={[6, 6, 0, 0]} maxBarSize={44} />
+                <Bar dataKey="avg_engagement" name="Avg engagement" fill="url(#grad-topic)" radius={[6, 6, 0, 0]} maxBarSize={44} />
               </BarChart>
             </ResponsiveContainer>
             <div className="mt-3">

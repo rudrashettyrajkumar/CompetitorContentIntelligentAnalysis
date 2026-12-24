@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { IconTrendDown, IconTrendUp } from "./icons";
 import { Sparkline } from "./charts";
+import { label } from "../labels";
 
 export function Loading({ label = "Loading…" }: { label?: string }) {
   return (
@@ -133,7 +134,7 @@ const QUADRANT_STYLES: Record<string, string> = {
 
 export function Pill({ children }: { children: string }) {
   const cls = QUADRANT_STYLES[children] || "tag-neutral";
-  return <span className={`pill ${cls}`}>{children.replace(/_/g, " ")}</span>;
+  return <span className={`pill ${cls}`}>{label(children)}</span>;
 }
 
 export function Table<T>({

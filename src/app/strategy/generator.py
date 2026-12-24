@@ -15,6 +15,8 @@ rejects / regenerates / drops any hook/angle/message too close to a competitor p
 
 from __future__ import annotations
 
+import re
+import textwrap
 from collections import Counter
 from dataclasses import dataclass
 
@@ -79,6 +81,13 @@ def _titleize(topic: str) -> str:
     return " ".join(_ACRONYMS.get(w, w.capitalize()) for w in topic.replace("_", " ").split())
 
 
+def _short_name(text: str, limit: int = 48) -> str:
+    """A pillar name from a longer phrase: no parentheses or aside, cut between words."""
+    phrase = re.split(r"[(—;]", text, maxsplit=1)[0].strip().rstrip(".,")
+    phrase = textwrap.shorten(phrase, width=limit, placeholder="…")
+    return phrase[:1].upper() + phrase[1:]
+
+
 def _even_mix(names: list[str]) -> dict[str, float]:
     """Percentages that sum to exactly 100."""
     if not names:
@@ -134,7 +143,7 @@ class FakeStrategyAgent:
             name = (
                 _titleize(topic)
                 if topic not in ("differentiator", "other")
-                else rationale.split(":", 1)[-1].strip().rstrip(".")[:48]
+                else _short_name(rationale.split(":", 1)[-1])
             )
             picked.append(
                 Pillar(name=name, description=f"Content built around {name}.", rationale=rationale)

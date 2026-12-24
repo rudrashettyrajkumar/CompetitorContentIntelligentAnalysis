@@ -190,3 +190,14 @@ def test_quiet_diff_recommends_no_refresh(db_session):
     diff = compute_period_diff(db_session, baseline_run_id=a, current_run_id=b)
     assert diff.material_change_count() == 0
     assert diff.strategy_refresh_recommended is False
+
+
+def test_refresh_always_names_its_reasons(db_session, two_runs):
+    base, cur = two_runs
+    diff = compute_period_diff(  # reversed, so the changes are endings
+        db_session,
+        baseline_run_id=cur,
+        current_run_id=base,
+        app_config=type("C", (), {"loop": {"refresh_shift_threshold": 1}})(),
+    )
+    assert "1 ended campaign(s)" in diff.refresh_reasons

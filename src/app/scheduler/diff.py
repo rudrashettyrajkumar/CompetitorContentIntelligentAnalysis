@@ -259,6 +259,10 @@ def compute_period_diff(
         reasons.append(
             f"{len(emerging)} emerging keyword(s): {', '.join(d.term for d in emerging[:3])}"
         )
+    if ended_campaigns:
+        reasons.append(f"{len(ended_campaigns)} ended campaign(s)")
+    if fading:
+        reasons.append(f"{len(fading)} fading keyword(s)")
     if topic_shifts:
         reasons.append(f"{len(topic_shifts)} topic engagement shift(s)")
     if format_shifts:

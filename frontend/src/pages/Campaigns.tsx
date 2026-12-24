@@ -3,6 +3,7 @@ import { api } from "../api";
 import { Card, Empty, num } from "../components/ui";
 import { IconArrowUpRight, IconCampaigns } from "../components/icons";
 import { useQuery } from "../hooks";
+import { label } from "../labels";
 import { useRun } from "../runContext";
 import { Page, RunGate } from "./_shell";
 
@@ -32,7 +33,7 @@ export default function Campaigns() {
                   </span>
                   <div>
                     <div className="font-semibold text-ink">{c.name}</div>
-                    <div className="text-xs text-muted">{c.theme}</div>
+                    <div className="text-xs text-muted">{label(c.theme)}</div>
                   </div>
                 </div>
                 <div className="text-right text-xs text-muted">
@@ -44,12 +45,12 @@ export default function Campaigns() {
               <div className="mt-2.5 flex flex-wrap gap-1.5">
                 {c.formats.map((f) => (
                   <span key={f} className="pill tag-neutral">
-                    {f}
+                    {label(f)}
                   </span>
                 ))}
               </div>
               <div className="mt-2 text-xs text-muted">
-                {c.start_date?.slice(0, 10)} → {c.end_date?.slice(0, 10)} · CTA {c.cta ?? "—"}
+                {c.start_date?.slice(0, 10)} → {c.end_date?.slice(0, 10)} · CTA: {label(c.cta)}
               </div>
               {c.performance_summary && (
                 <p className="mt-2 border-l-2 border-brand/40 pl-2.5 text-xs italic text-muted">
@@ -75,7 +76,7 @@ export default function Campaigns() {
                             target="_blank"
                             rel="noreferrer"
                           >
-                            {p.format} · {p.topic} · <span className="tnum">{num(p.engagement_score)}</span>
+                            {label(p.format)} · {label(p.topic)} · <span className="tnum">{num(p.engagement_score)}</span>
                             <IconArrowUpRight size={12} />
                           </a>
                         ) : (

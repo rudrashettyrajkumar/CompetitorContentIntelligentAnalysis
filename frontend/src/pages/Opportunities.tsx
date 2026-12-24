@@ -2,6 +2,7 @@ import { api } from "../api";
 import { Card, Pill, Table, num } from "../components/ui";
 import { IconOpportunities, IconSpark } from "../components/icons";
 import { useQuery } from "../hooks";
+import { label } from "../labels";
 import { useRun } from "../runContext";
 import { Page, RunGate } from "./_shell";
 
@@ -23,7 +24,7 @@ export default function Opportunities() {
             <Table
               rows={cross.data?.white_spaces ?? []}
               columns={[
-                { key: "t", header: "Topic", render: (w) => <span className="font-medium text-ink">{w.topic}</span> },
+                { key: "t", header: "Topic", render: (w) => <span className="font-medium text-ink">{label(w.topic)}</span> },
                 { key: "r", header: "Reason", render: (w) => <Pill>{w.reason}</Pill> },
                 { key: "c", header: "Competitors", render: (w) => <span className="tnum">{w.competitors_covering}</span> },
                 { key: "e", header: "Avg engagement", render: (w) => <span className="tnum">{num(w.avg_engagement)}</span> },
@@ -34,7 +35,7 @@ export default function Opportunities() {
             <Table
               rows={cross.data?.format_opportunities ?? []}
               columns={[
-                { key: "f", header: "Format", render: (f) => <span className="font-medium text-ink">{f.format}</span> },
+                { key: "f", header: "Format", render: (f) => <span className="font-medium text-ink">{label(f.format)}</span> },
                 { key: "s", header: "Share", render: (f) => <span className="tnum">{(f.post_share * 100).toFixed(1)}%</span> },
                 {
                   key: "m",
@@ -88,14 +89,14 @@ export default function Opportunities() {
           {(opps.data?.opportunities ?? []).map((o, i) => (
             <Card key={i} hover>
               <div className="flex items-start justify-between gap-3">
-                <div className="font-semibold text-ink">{o.topic}</div>
+                <div className="font-semibold text-ink">{label(o.topic)}</div>
                 <div className="flex flex-wrap justify-end gap-1">
                   <Pill>{o.competitor_signal}</Pill>
                   <Pill>{o.engagement_potential}</Pill>
                 </div>
               </div>
               <div className="mt-0.5 text-xs text-muted">
-                {o.pillar} · {o.recommended_format} · CTA {o.cta}
+                {o.pillar} · {label(o.recommended_format)} · CTA: {label(o.cta)}
               </div>
               <p className="mt-2.5 border-l-2 border-brand/50 pl-2.5 text-sm font-medium text-ink">
                 &ldquo;{o.hook}&rdquo;
@@ -118,8 +119,8 @@ export default function Opportunities() {
                 .filter((c) => c.verdict !== "ok")
                 .map((c, i) => (
                   <li key={i}>
-                    opp #{c.opportunity_index} · {c.field}:{" "}
-                    <b className="text-warn">{c.verdict}</b> — {c.detail}
+                    Opportunity {c.opportunity_index + 1} · {label(c.field)}:{" "}
+                    <b className="text-warn">{label(c.verdict)}</b> — {c.detail}
                   </li>
                 ))}
             </ul>

@@ -2,6 +2,7 @@ import { api } from "../api";
 import { Card, num } from "../components/ui";
 import { IconCompetitors } from "../components/icons";
 import { useQuery } from "../hooks";
+import { label } from "../labels";
 import { useRun } from "../runContext";
 import { Page, RunGate } from "./_shell";
 
@@ -29,8 +30,8 @@ export default function Competitors() {
                 </div>
                 <p className="mt-2.5 text-sm text-ink/80">{p.positioning_summary}</p>
                 <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">
-                  <Field label="Best format" value={p.best_format} />
-                  <Field label="Best topic" value={p.best_topic} />
+                  <Field label="Best format" value={label(p.best_format)} />
+                  <Field label="Best topic" value={label(p.best_topic)} />
                   <Field label="Cadence" value={`${num(p.posting_frequency_per_week, 1)}/week`} />
                   <Field label="Windows" value={p.engagement_windows.join(", ") || "—"} />
                 </dl>
@@ -39,7 +40,7 @@ export default function Competitors() {
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
                     {p.primary_themes.map((t) => (
                       <span key={t} className="pill tag-brand">
-                        {t}
+                        {label(t)}
                       </span>
                     ))}
                   </div>
@@ -48,7 +49,7 @@ export default function Competitors() {
                   <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">Content mix</div>
                   {mix.map(([group, pct]) => (
                     <div key={group} className="flex items-center gap-2 text-xs">
-                      <span className="w-28 shrink-0 text-muted">{group}</span>
+                      <span className="w-28 shrink-0 text-muted">{label(group)}</span>
                       <div className="h-2 flex-1 overflow-hidden rounded-full bg-ink/8">
                         <div
                           className="h-2 rounded-full"

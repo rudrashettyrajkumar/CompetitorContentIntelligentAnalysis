@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { label as readable } from "../labels";
 import { Area, AreaChart, ResponsiveContainer } from "recharts";
 
 /** Vivid series palette tuned to read on both the light and dark glass surfaces. */
@@ -60,7 +61,7 @@ export function GlassTooltip({
   if (!active || !payload || !payload.length) return null;
   return (
     <div className="glass glass-raised min-w-[9rem] rounded-xl px-3 py-2 text-xs">
-      <div className="mb-1 font-semibold text-ink">{title ?? label}</div>
+      <div className="mb-1 font-semibold text-ink">{title ?? (typeof label === "string" ? readable(label) : label)}</div>
       <div className="space-y-1">
         {payload.map((p, i) => (
           <div key={i} className="flex items-center justify-between gap-4">

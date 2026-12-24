@@ -45,7 +45,7 @@ class Settings(BaseSettings):
     # Sign-in. Without a token nobody can sign in, so the API is read-only demo data.
     admin_token: SecretStr | None = None
     session_hours: int = Field(default=12, ge=1, le=24 * 30)
-    cookie_secure: bool = True  # browsers accept Secure cookies on http://localhost too
+    cookie_secure: bool = True  # see .env.example for plain-http use
 
     # Abuse limits, per client address and per minute.
     rate_limit_reads: int = Field(default=600, ge=1)

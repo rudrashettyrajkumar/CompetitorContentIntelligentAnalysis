@@ -1,4 +1,5 @@
 import type {
+  AuthState,
   CalendarPayload,
   Campaign,
   Competitor,
@@ -20,7 +21,8 @@ import type {
 async function j<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     ...init,
-    headers: { "Content-Type": "application/json", ...(init?.headers || {}) },
+    // The browser sets the multipart header (with its boundary) itself.
+    headers: init?.body instanceof FormData ? {} : { "Content-Type": "application/json" },
   });
   if (!res.ok) {
     let detail = res.statusText;
@@ -30,22 +32,30 @@ async function j<T>(url: string, init?: RequestInit): Promise<T> {
     } catch {
       /* non-JSON error body */
     }
-    throw new Error(`${res.status} ${detail}`);
+    // Validation errors arrive as a list of {msg}; everything else is plain text.
+    if (Array.isArray(detail)) detail = detail.map((d) => d.msg).join("; ");
+    throw new Error(detail);
   }
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
 }
 
 export const api = {
+  me: () => j<AuthState>("/api/auth/me"),
+  login: (token: string) =>
+    j<AuthState>("/api/auth/login", { method: "POST", body: JSON.stringify({ token }) }),
+  logout: () => j<AuthState>("/api/auth/logout", { method: "POST" }),
+
   competitors: () => j<Competitor[]>("/api/competitors"),
   deleteCompetitor: (id: number) =>
     j<void>(`/api/competitors/${id}`, { method: "DELETE" }),
-  uploadCompetitors: async (file: File) => {
+  uploadCompetitors: (file: File) => {
     const form = new FormData();
     form.append("file", file);
-    const res = await fetch("/api/competitors/upload", { method: "POST", body: form });
-    if (!res.ok) throw new Error(`${res.status} ${(await res.json()).detail || res.statusText}`);
-    return res.json();
+    return j<{ accepted: number; rejected: { row: number; reason: string }[] }>(
+      "/api/competitors/upload",
+      { method: "POST", body: form },
+    );
   },
 
   runs: () => j<Run[]>("/api/runs"),
