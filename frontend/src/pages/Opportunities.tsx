@@ -1,16 +1,14 @@
 import { api } from "../api";
 import { Card, Pill, Table, num } from "../components/ui";
 import { IconOpportunities, IconSpark } from "../components/icons";
-import { useQuery } from "../hooks";
+import { useRunQuery } from "../hooks";
 import { label } from "../labels";
-import { useRun } from "../runContext";
 import { Page, RunGate } from "./_shell";
 
 export default function Opportunities() {
-  const { runId } = useRun();
-  const cross = useQuery(() => api.cross(runId!), [runId]);
-  const opps = useQuery(() => api.opportunities(runId!), [runId]);
-  const strategy = useQuery(() => api.strategy(runId!), [runId]);
+  const cross = useRunQuery(api.cross);
+  const opps = useRunQuery(api.opportunities);
+  const strategy = useRunQuery(api.strategy);
 
   return (
     <Page

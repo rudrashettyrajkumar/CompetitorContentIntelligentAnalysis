@@ -1,14 +1,12 @@
 import { api } from "../api";
 import { Card, num } from "../components/ui";
 import { IconCompetitors } from "../components/icons";
-import { useQuery } from "../hooks";
+import { useRunQuery } from "../hooks";
 import { label } from "../labels";
-import { useRun } from "../runContext";
 import { Page, RunGate } from "./_shell";
 
 export default function Competitors() {
-  const { runId } = useRun();
-  const profiles = useQuery(() => api.profiles(runId!), [runId]);
+  const profiles = useRunQuery(api.profiles);
 
   return (
     <Page

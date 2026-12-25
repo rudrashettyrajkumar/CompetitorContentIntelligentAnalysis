@@ -1,23 +1,12 @@
-# Render deployment blueprint — $0 tier (free web service + free Render Postgres).
+# Render blueprint, free plan, with a free Neon database.
 #
-# Free-tier caveats (see docs/deployment.md):
-#   * Web service sleeps after ~15 min idle; cold start ~30-60s.
-#   * Free Postgres is SUSPENDED 30 days after creation — data is lost unless you
-#     upgrade the DB or swap DATABASE_URL to Neon/Supabase before then.
-#   * In-process APScheduler is disabled here (sleeps with the service). Drive runs
-#     with an external cron hitting POST /api/runs — see docs/deployment.md.
-#
-# Deploy: push this file, then Render dashboard -> New + -> Blueprint -> pick the
-# repo. Set the three *_API_KEY values as secret env vars when prompted.
-# To move off Render Postgres later: delete the `databases:` block, change the
-# DATABASE_URL entry to `sync: false`, and set it to the Neon/Supabase URL.
-
-databases:
-  - name: cci-db
-    plan: free
-    region: oregon
-    databaseName: cci
-    user: cci
+#   * Render asks for the `sync: false` values once, when the Blueprint is created. For a
+#     service that already exists, enter them on its Environment page.
+#   * The service sleeps after 15 idle minutes and needs about a minute to start.
+#   * The in-process scheduler is off, because it would sleep too. Drive recurring runs with
+#     an external cron job: docs/deployment.md.
+#   * An older version of this file created a Render Postgres called `cci-db`. It is no
+#     longer used. Render does not delete it when it disappears from this file.
 
 services:
   - type: web
@@ -30,17 +19,15 @@ services:
     autoDeploy: false
     envVars:
       - key: DATABASE_URL
-        fromDatabase:
-          name: cci-db
-          property: connectionString   # build_engine() normalizes the scheme + pins psycopg2
+        sync: false                    # Neon connection string, in the region of this service
       - key: LLM_FAKE_MODE
         value: "false"
       - key: SEED_DEMO
         value: "true"                   # what visitors see; skipped once the DB has other data
       - key: ADMIN_TOKEN
         generateValue: true            # sign-in token; read it in the Render dashboard
-      - key: TRUSTED_PROXY_HOPS
-        value: "1"                     # Render's proxy sits in front of the app
+      - key: CLIENT_IP_HEADER
+        value: "CF-Connecting-IP"      # set by Cloudflare, in front of Render; forged ones get a 403
       - key: LOG_LEVEL
         value: INFO
       - key: SCHEDULER_ENABLED

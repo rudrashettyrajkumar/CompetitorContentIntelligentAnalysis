@@ -15,9 +15,8 @@ import { api } from "../api";
 import { Card, Pill, Table, num } from "../components/ui";
 import { chartGradients, GlassTooltip, axisProps, gridProps } from "../components/charts";
 import { IconArrowUpRight, IconFormats, IconOpportunities } from "../components/icons";
-import { useQuery } from "../hooks";
+import { useRunQuery } from "../hooks";
 import { label } from "../labels";
-import { useRun } from "../runContext";
 import { Page, RunGate } from "./_shell";
 import type { PerfRow } from "../types";
 
@@ -29,10 +28,9 @@ const QUAD_COLOR: Record<string, string> = {
 };
 
 export default function FormatsTopics() {
-  const { runId } = useRun();
-  const formats = useQuery(() => api.formats(runId!), [runId]);
-  const topics = useQuery(() => api.topics(runId!), [runId]);
-  const keywords = useQuery(() => api.keywords(runId!), [runId]);
+  const formats = useRunQuery(api.formats);
+  const topics = useRunQuery(api.topics);
+  const keywords = useRunQuery(api.keywords);
 
   const perfCols = (header: string, key: "format" | "topic") => [
     { key: "name", header, render: (r: PerfRow) => <span className="font-medium text-ink">{label(r[key])}</span> },

@@ -15,11 +15,12 @@ ENV PYTHONUNBUFFERED=1
 ENV APP_ROOT=/app
 
 # Exactly the versions in uv.lock, using the image's own Python.
+# Compiled now, because the app user cannot write bytecode and would compile on every start.
 ENV UV_PYTHON=/usr/local/bin/python UV_PYTHON_DOWNLOADS=never
 COPY pyproject.toml uv.lock README.md ./
 COPY src/ src/
 RUN pip install --no-cache-dir uv==0.11.6 \
-    && uv sync --locked --no-editable --no-cache
+    && uv sync --locked --no-editable --no-cache --compile-bytecode
 ENV PATH="/app/.venv/bin:$PATH"
 
 COPY config/ config/
